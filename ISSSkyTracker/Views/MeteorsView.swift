@@ -7,7 +7,6 @@ struct MeteorsView: View {
     @State private var query = ""
     @State private var searchMessage: String?
     @State private var start = Date()
-    @State private var sky: SkyQuality = .suburban
     @State private var clouds = 0.0
     @State private var forecast: MeteorForecast?
 
@@ -27,7 +26,7 @@ struct MeteorsView: View {
     }
 
     private var inputs: Inputs {
-        Inputs(place: place, minute: Int(start.timeIntervalSince1970 / 60), sky: sky, clouds: clouds)
+        Inputs(place: place, minute: Int(start.timeIntervalSince1970 / 60), sky: model.skyQuality, clouds: clouds)
     }
 
     var body: some View {
@@ -98,7 +97,7 @@ struct MeteorsView: View {
                     .buttonStyle(.bordered)
                     .font(.footnote)
             }
-            Picker("Sky", selection: $sky) {
+            Picker("Sky", selection: $model.skyQuality) {
                 ForEach(SkyQuality.allCases) { q in
                     Text("\(q.title) (mag \(q.limitingMagnitude, specifier: "%.1f"))").tag(q)
                 }
@@ -135,7 +134,7 @@ struct MeteorsView: View {
     private func recompute() async {
         guard let place else { forecast = nil; return }
         let observer = place.observer, date = start
-        let conditions = MeteorConditions(sky: sky, cloudFraction: clouds)
+        let conditions = MeteorConditions(sky: model.skyQuality, cloudFraction: clouds)
         let result = await Task.detached(priority: .userInitiated) {
             MeteorForecaster(observer: observer).forecast(start: date, conditions: conditions)
         }.value
@@ -348,14 +347,9 @@ private struct MeteorTips: View {
     private var facingTip: String? {
         guard let top = forecast.worthLooking.first else { return nil }
         let mid = top.radiantPath[top.radiantPath.count / 2].position
-        var candidates = [Astro.normalized(mid.azimuth - 45), Astro.normalized(mid.azimuth + 45)]
-        let moon = forecast.darkness.moon.position
-        if moon.altitude > 0 {
-            candidates.sort { abs(Astro.angleDifference($0, moon.azimuth)) > abs(Astro.angleDifference($1, moon.azimuth)) }
-        }
-        let away = moon.altitude > 0 ? ", away from the Moon" : ""
+        let away = forecast.darkness.moon.position.altitude > 0 ? ", away from the Moon" : ""
         let look = mid.altitude > 70 ? "look high, near overhead" : "look about halfway up (45–60°)"
-        return "Face \(Astro.compass(candidates[0])) and \(look), about 45° from the \(top.shower.name) radiant\(away). Meteors can appear anywhere; trace their trails back to tell which shower they belong to."
+        return "Face \(Astro.compass(forecast.facingAzimuth(for: top))) and \(look), about 45° from the \(top.shower.name) radiant\(away). Meteors can appear anywhere; trace their trails back to tell which shower they belong to."
     }
 
     private var moonTip: String {

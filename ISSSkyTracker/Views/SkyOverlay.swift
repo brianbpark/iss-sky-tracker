@@ -53,18 +53,22 @@ struct RadiantMarker: Identifiable {
     var id: String
     var name: String
     var position: Horizontal
+    /// The main shower: it gets the guide arrow and the "best area to watch" ring.
+    var isPrimary: Bool
 
-    init(_ forecast: ShowerForecast) {
+    init(_ forecast: ShowerForecast, isPrimary: Bool = false) {
         id = forecast.shower.code
         name = forecast.shower.name
         position = forecast.radiantAtStart
+        self.isPrimary = isPrimary
     }
 
     /// The radiant where it is at `date` (it moves across the sky like the stars).
-    init(_ forecast: ShowerForecast, at date: Date, observer: Observer) {
+    init(_ forecast: ShowerForecast, at date: Date, observer: Observer, isPrimary: Bool = false) {
         id = forecast.shower.code
         name = forecast.shower.name
         position = forecast.shower.radiant(at: date, observer: observer)
+        self.isPrimary = isPrimary
     }
 }
 
@@ -81,10 +85,12 @@ struct SkyOverlay: View {
             let proj = SkyProjection(rotation: rotation, size: geo.size, verticalFOV: verticalFOV)
             Canvas { ctx, size in
                 drawHorizon(&ctx, proj)
+                if let main = radiants.first(where: \.isPrimary) { drawWatchArea(&ctx, proj, main) }
                 for radiant in radiants { drawRadiant(&ctx, proj, radiant) }
                 if let pass { drawPass(&ctx, proj, pass) }
                 drawISS(&ctx, proj)
                 drawGuideArrow(&ctx, proj, size)
+                drawRadiantArrow(&ctx, proj, size)
             }
             .overlay(alignment: .center) { crosshair(proj) }
         }
@@ -120,23 +126,56 @@ struct SkyOverlay: View {
 
     // MARK: Meteor radiants
 
+    static let meteorColor = Color(red: 1, green: 0.55, blue: 0.85)
+
     /// A starburst: meteors from this shower appear anywhere, but their trails all point back to this spot.
     private func drawRadiant(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ radiant: RadiantMarker) {
-        guard radiant.position.altitude > -2,
-              let p = proj.project(azimuth: radiant.position.azimuth, elevation: radiant.position.altitude) else { return }
-        let color = Color(red: 1, green: 0.55, blue: 0.85)
+        guard let p = proj.project(azimuth: radiant.position.azimuth, elevation: radiant.position.altitude) else { return }
+        let up = radiant.position.altitude > 0
+        let color = Self.meteorColor.opacity(up ? 1 : 0.55)
+        let scale = radiant.isPrimary ? 1.0 : 0.7
         var streaks = Path()
         for i in 0..<10 {
             let angle = Double(i) / 10 * 2 * .pi + 0.3
-            let inner = i.isMultiple(of: 2) ? 12.0 : 16.0, outer = i.isMultiple(of: 2) ? 44.0 : 30.0
+            let inner = (i.isMultiple(of: 2) ? 12.0 : 16.0) * scale, outer = (i.isMultiple(of: 2) ? 44.0 : 30.0) * scale
             streaks.move(to: CGPoint(x: p.x + inner * cos(angle), y: p.y + inner * sin(angle)))
             streaks.addLine(to: CGPoint(x: p.x + outer * cos(angle), y: p.y + outer * sin(angle)))
         }
         ctx.stroke(streaks, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(color))
-        ctx.draw(Text("\(radiant.name)  \(Int(radiant.position.altitude.rounded()))°")
-                    .font(.subheadline.bold()).foregroundColor(color),
-                 at: CGPoint(x: p.x, y: p.y + 50), anchor: .top)
+        let height = up ? "\(Int(radiant.position.altitude.rounded()))° up" : "below horizon"
+        ctx.draw(Text("\(radiant.name) radiant · \(height)")
+                    .font(radiant.isPrimary ? .subheadline.bold() : .caption.bold()).foregroundColor(color),
+                 at: CGPoint(x: p.x, y: p.y + 50 * scale), anchor: .top)
+    }
+
+    /// Dashed ring 45° from the main radiant: looking there catches the most meteors with longer trails.
+    private func drawWatchArea(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ radiant: RadiantMarker) {
+        let ring = Astro.circle(around: radiant.position, radius: 45, points: 120)
+        var path = Path()
+        var penDown = false
+        var top: (CGPoint, Double)?
+        for h in ring {
+            guard h.altitude > 0, let p = proj.project(azimuth: h.azimuth, elevation: h.altitude) else { penDown = false; continue }
+            penDown ? path.addLine(to: p) : path.move(to: p)
+            penDown = true
+            if proj.isOnScreen(p, inset: 60), h.altitude > (top?.1 ?? -90) { top = (p, h.altitude) }
+        }
+        ctx.stroke(path, with: .color(Self.meteorColor.opacity(0.7)), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+        if let (p, _) = top {
+            ctx.draw(Text("Best area to watch").font(.caption.bold()).foregroundColor(Self.meteorColor),
+                     at: CGPoint(x: p.x, y: p.y - 8), anchor: .bottom)
+        }
+    }
+
+    /// Pink arrow at the screen edge toward the main radiant when it's out of frame.
+    private func drawRadiantArrow(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ size: CGSize) {
+        guard let main = radiants.first(where: \.isPrimary) else { return }
+        let target = main.position
+        if let p = proj.project(azimuth: target.azimuth, elevation: target.altitude), proj.isOnScreen(p, inset: 30) { return }
+        drawArrow(&ctx, proj, size, azimuth: target.azimuth, elevation: target.altitude,
+                  label: target.altitude > 0 ? main.name : "\(main.name) (below horizon)",
+                  color: Self.meteorColor, margin: CGSize(width: 70, height: 175))
     }
 
     // MARK: Trajectory
@@ -203,9 +242,15 @@ struct SkyOverlay: View {
         }
         if let p = proj.project(azimuth: target.az, elevation: target.el), proj.isOnScreen(p, inset: 30) { return }
 
-        let angle = proj.screenDirection(azimuth: target.az, elevation: target.el)
+        drawArrow(&ctx, proj, size, azimuth: target.az, elevation: target.el, label: target.label,
+                  color: .yellow, margin: CGSize(width: 44, height: 140))
+    }
+
+    private func drawArrow(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ size: CGSize,
+                           azimuth: Double, elevation: Double, label: String, color: Color, margin: CGSize) {
+        let angle = proj.screenDirection(azimuth: azimuth, elevation: elevation)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let rx = size.width / 2 - 44, ry = size.height / 2 - 140
+        let rx = size.width / 2 - margin.width, ry = size.height / 2 - margin.height
         let tip = CGPoint(x: center.x + rx * cos(angle), y: center.y + ry * sin(angle))
 
         var arrow = Path()
@@ -215,9 +260,9 @@ struct SkyOverlay: View {
         arrow.addLine(to: CGPoint(x: -12, y: 13))
         arrow.closeSubpath()
         let transform = CGAffineTransform(translationX: tip.x, y: tip.y).rotated(by: angle)
-        ctx.fill(arrow.applying(transform), with: .color(.yellow))
+        ctx.fill(arrow.applying(transform), with: .color(color))
         let labelPoint = CGPoint(x: tip.x - 34 * cos(angle), y: tip.y - 34 * sin(angle))
-        ctx.draw(Text(target.label).font(.caption.bold()).foregroundColor(.yellow), at: labelPoint)
+        ctx.draw(Text(label).font(.caption.bold()).foregroundColor(color), at: labelPoint)
     }
 
     private func crosshair(_ proj: SkyProjection) -> some View {

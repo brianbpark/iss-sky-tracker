@@ -76,3 +76,16 @@ extension ShowerForecast {
         "\(shower.name) · \(peakText(from: start, timeZone: tz)) · \(radiantText) · expect \(expected.meteorCountText) in the next hour"
     }
 }
+
+extension MeteorForecast {
+    /// Which way to face: about 45° to one side of the radiant (mid-hour), on the side away from the Moon if it's up.
+    func facingAzimuth(for shower: ShowerForecast) -> Double {
+        let mid = shower.radiantPath[shower.radiantPath.count / 2].position
+        var candidates = [Astro.normalized(mid.azimuth - 45), Astro.normalized(mid.azimuth + 45)]
+        let moon = darkness.moon.position
+        if moon.altitude > 0 {
+            candidates.sort { abs(Astro.angleDifference($0, moon.azimuth)) > abs(Astro.angleDifference($1, moon.azimuth)) }
+        }
+        return candidates[0]
+    }
+}

@@ -22,10 +22,8 @@ struct SkyView: View {
             VStack(spacing: 10) {
                 NowCard(now: model.now, placeName: model.location.placeName)
                 notices
-                if let meteors = model.meteorSkyForecast {
-                    MeteorChip(forecast: meteors, place: model.meteorSkyPlace) { model.meteorSkyForecast = nil }
-                }
                 Spacer()
+                MeteorBanner(model: model)
                 PassBanner(pass: model.skyPass, now: model.now, isSelected: model.selectedPass != nil) {
                     model.selectedPass = nil
                 }
@@ -54,33 +52,86 @@ struct SkyView: View {
     }
 }
 
-/// Says which meteor forecast's radiants are drawn, with a button to go back to tonight's.
-private struct MeteorChip: View {
-    let forecast: MeteorForecast
-    let place: SkyPlace?
-    let clear: () -> Void
+/// When and where to look for meteors: tonight's best hour, the chosen forecast, or "now" when it's dark and a shower is up.
+private struct MeteorBanner: View {
+    @ObservedObject var model: AppModel
 
-    private var label: String {
-        let tz = place?.timeZone ?? .current
-        let when = forecast.start.dayAndClock(in: tz)
-        if let place, !place.isCurrentLocation { return "Meteor radiants as seen from \(place.name), \(when)" }
-        return "Meteor radiants for \(when)"
+    private enum Mode { case selected, now, tonight }
+
+    private var content: (mode: Mode, forecast: MeteorForecast, shower: ShowerForecast)? {
+        if let chosen = model.meteorSkyForecast, let top = chosen.worthLooking.first ?? chosen.showers.first {
+            return (.selected, chosen, top)
+        }
+        if let now = model.meteorNow, !now.darkness.isTooBright, let top = now.worthLooking.first {
+            return (.now, now, top)
+        }
+        if let best = model.meteorBest, let top = best.worthLooking.first {
+            return (.tonight, best, top)
+        }
+        return nil
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "sparkles")
-            Text(label)
-                .font(.footnote.bold())
-                .lineLimit(2)
-            Spacer()
-            Button(action: clear) { Image(systemName: "xmark.circle.fill") }
-                .accessibilityLabel("Stop showing these radiants")
+        if let (mode, forecast, shower) = content {
+            let tz = mode == .selected ? (model.meteorSkyPlace?.timeZone ?? .current) : .current
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Label(title(mode), systemImage: "sparkles")
+                        .font(.caption.bold())
+                    Spacer()
+                    if mode == .selected {
+                        Button("Show tonight") { model.meteorSkyForecast = nil }.font(.caption)
+                    }
+                }
+                .foregroundStyle(SkyOverlay.meteorColor)
+                Text(headline(mode, forecast, shower, tz))
+                    .font(.title3.bold())
+                Text(whereText(forecast, shower))
+                    .font(.subheadline)
+                Text("Expect \(forecast.total.meteorCountText) that hour · \(forecast.conditions.sky.title.lowercased()) sky\(moonNote(forecast))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .environment(\.colorScheme, .dark)
+            .onTapGesture { model.tab = .meteors }
         }
-        .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.85))
-        .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .environment(\.colorScheme, .dark)
+    }
+
+    private func title(_ mode: Mode) -> String {
+        switch mode {
+        case .selected: return "SELECTED METEOR FORECAST"
+        case .now: return "METEORS NOW – LOOK UP!"
+        case .tonight: return "METEORS TONIGHT"
+        }
+    }
+
+    private func headline(_ mode: Mode, _ f: MeteorForecast, _ s: ShowerForecast, _ tz: TimeZone) -> String {
+        switch mode {
+        case .selected:
+            if let place = model.meteorSkyPlace, !place.isCurrentLocation {
+                return "\(s.shower.name), \(f.start.dayAndClock(in: tz)) from \(place.name)"
+            }
+            return "\(s.shower.name), \(f.start.dayAndClock(in: tz))"
+        case .now: return "\(s.shower.name), until \(f.end.clock(in: tz))"
+        case .tonight:
+            if f.start.timeIntervalSinceNow < 20 * 3600 {
+                return "\(s.shower.name), best tonight around \(f.start.clock(in: tz))"
+            }
+            return "\(s.shower.name), best around \(f.start.dayAndClock(in: tz))"
+        }
+    }
+
+    private func whereText(_ f: MeteorForecast, _ s: ShowerForecast) -> String {
+        let r = s.radiantAtStart
+        let face = Astro.compass(f.facingAzimuth(for: s))
+        guard r.altitude > 0 else { return "Radiant below the horizon in the \(r.compass) · face \(face), halfway up" }
+        return "Radiant in the \(r.compass), \(Int(r.altitude.rounded()))° up · face \(face), about halfway up"
+    }
+
+    private func moonNote(_ f: MeteorForecast) -> String {
+        f.darkness.moonLoss >= 0.3 ? " · bright Moon" : ""
     }
 }
 

@@ -113,6 +113,18 @@ final class MeteorTests: XCTestCase {
         XCTAssertLessThan(moonlit, dark * 0.5)
     }
 
+    func testWatchAreaRingIs45DegreesFromTheRadiant() {
+        for center in [Horizontal(azimuth: 84, altitude: 52), Horizontal(azimuth: 0, altitude: 89.9), Horizontal(azimuth: 200, altitude: -10)] {
+            let ring = Astro.circle(around: center, radius: 45, points: 36)
+            XCTAssertEqual(ring.count, 37)
+            for p in ring {
+                let cosD = sin(center.altitude * Astro.deg) * sin(p.altitude * Astro.deg)
+                    + cos(center.altitude * Astro.deg) * cos(p.altitude * Astro.deg) * cos((p.azimuth - center.azimuth) * Astro.deg)
+                XCTAssertEqual(acos(max(-1, min(1, cosD))) / Astro.deg, 45, accuracy: 1e-6)
+            }
+        }
+    }
+
     func testCountText() {
         XCTAssertEqual(0.2.meteorCountText, "fewer than 1")
         XCTAssertEqual(1.5.meteorCountText, "up to 3")

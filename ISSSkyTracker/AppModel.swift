@@ -20,6 +20,15 @@ final class AppModel: ObservableObject {
     @Published var meteorSkyPlace: SkyPlace?
     /// The next hour's meteor forecast for the current location, refreshed every few minutes.
     @Published private(set) var meteorNow: MeteorForecast?
+    /// The hour starting at tonight's best time for meteors (from the current location).
+    @Published private(set) var meteorBest: MeteorForecast?
+    /// Sky darkness setting, shared by the Meteors tab and the camera view, remembered between launches.
+    @Published var skyQuality: SkyQuality = SkyQuality(rawValue: UserDefaults.standard.string(forKey: "skyQuality") ?? "") ?? .suburban {
+        didSet {
+            UserDefaults.standard.set(skyQuality.rawValue, forKey: "skyQuality")
+            updateMeteors(force: true)
+        }
+    }
     private var lastMeteorUpdate: Date?
 
     let location = LocationService()
@@ -68,15 +77,26 @@ final class AppModel: ObservableObject {
         selectedPass ?? currentPass ?? nextVisiblePass ?? passes.first
     }
 
-    /// Meteor radiants drawn in the camera view: the chosen forecast's, otherwise tonight's showers worth watching.
+    /// Meteor radiants drawn in the camera view: the chosen forecast's, otherwise the showers active now.
+    /// These show even in daylight or with the radiant below the horizon, so you can see where to look tonight.
     var skyRadiants: [RadiantMarker] {
         if let chosen = meteorSkyForecast {
-            let shown = chosen.worthLooking.isEmpty
-                ? chosen.showers.filter { $0.radiantAtStart.altitude > 0 && !$0.shower.isVariable }.prefix(3).map { $0 }
-                : chosen.worthLooking
-            return shown.map { RadiantMarker($0) }
+            let shown = chosen.worthLooking.isEmpty ? Self.mainShowers(chosen) : chosen.worthLooking
+            return shown.enumerated().map { RadiantMarker($1, isPrimary: $0 == 0) }
         }
-        return (meteorNow?.worthLooking ?? []).map { RadiantMarker($0, at: Date(), observer: meteorNow!.observer) }
+        guard let forecast = meteorNow else { return [] }
+        let date = Date()
+        return Self.mainShowers(forecast).enumerated().map {
+            RadiantMarker($1, at: date, observer: forecast.observer, isPrimary: $0 == 0)
+        }
+    }
+
+    /// Active showers with real activity (ZHR of 2 or more), strongest first, at most three.
+    private static func mainShowers(_ forecast: MeteorForecast) -> [ShowerForecast] {
+        Array(forecast.showers
+            .filter { !$0.shower.isVariable && $0.zhrAtStart >= 2 }
+            .sorted { $0.zhrAtStart > $1.zhrAtStart }
+            .prefix(3))
     }
 
     // MARK: - Updates
@@ -87,11 +107,18 @@ final class AppModel: ObservableObject {
         if !force, let last = lastMeteorUpdate, date.timeIntervalSince(last) < 300 { return }
         lastMeteorUpdate = date
         let observer = Observer(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        let conditions = MeteorConditions(sky: skyQuality)
         Task {
-            let forecast = await Task.detached(priority: .utility) {
-                MeteorForecaster(observer: observer).forecast(start: date, includeBestTime: false)
+            let (now, best) = await Task.detached(priority: .utility) { () -> (MeteorForecast, MeteorForecast?) in
+                let forecaster = MeteorForecaster(observer: observer)
+                let now = forecaster.forecast(start: date, conditions: conditions)
+                let best = now.bestTime.map {
+                    forecaster.forecast(start: $0.date, conditions: conditions, includeBestTime: false)
+                }
+                return (now, best)
             }.value
-            meteorNow = forecast
+            meteorNow = now
+            meteorBest = best
         }
     }
 

@@ -225,6 +225,28 @@ extension Astro {
         return MoonState(position: pos, illumination: (1 - cosPsi) / 2, isWaxing: elongation > 0)
     }
 
+    /// Points on the sky at a fixed angular distance (degrees) from a center direction.
+    static func circle(around center: Horizontal, radius: Double, points: Int) -> [Horizontal] {
+        func vector(_ h: Horizontal) -> Vec3 {
+            let a = h.azimuth * deg, e = h.altitude * deg
+            return Vec3(x: cos(e) * sin(a), y: cos(e) * cos(a), z: sin(e))       // east, north, up
+        }
+        let c = vector(center)
+        let reference = abs(c.z) > 0.99 ? Vec3(x: 0, y: 1, z: 0) : Vec3(x: 0, y: 0, z: 1)
+        // u = reference × c (normalized), v = c × u: two directions perpendicular to the center.
+        var u = Vec3(x: reference.y * c.z - reference.z * c.y,
+                     y: reference.z * c.x - reference.x * c.z,
+                     z: reference.x * c.y - reference.y * c.x)
+        u = u * (1 / u.length)
+        let v = Vec3(x: c.y * u.z - c.z * u.y, y: c.z * u.x - c.x * u.z, z: c.x * u.y - c.y * u.x)
+        let rho = radius * deg
+        return (0...points).map { i in
+            let beta = Double(i) / Double(points) * 2 * .pi
+            let p = c * cos(rho) + (u * cos(beta) + v * sin(beta)) * sin(rho)
+            return Horizontal(azimuth: normalized(atan2(p.x, p.y) / deg), altitude: asin(max(-1, min(1, p.z))) / deg)
+        }
+    }
+
     /// First time after `start` (within `within` seconds) at which `altitude` crosses `threshold`
     /// in the given direction, to about a minute. Nil if it doesn't.
     static func nextCrossing(from start: Date, within: TimeInterval = 86_400, step: TimeInterval = 600,
