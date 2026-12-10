@@ -5,6 +5,10 @@ struct SkyView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var motion = MotionService()
     @StateObject private var camera = CameraService()
+    // Each card folds to a single line when tapped; the choice is remembered.
+    @AppStorage("sky.collapsed.now") private var nowCollapsed = false
+    @AppStorage("sky.collapsed.meteors") private var meteorsCollapsed = false
+    @AppStorage("sky.collapsed.pass") private var passCollapsed = false
 
     var body: some View {
         ZStack {
@@ -20,11 +24,12 @@ struct SkyView: View {
                     .ignoresSafeArea()
             }
             VStack(spacing: 10) {
-                NowCard(now: model.now, placeName: model.location.placeName)
+                NowCard(now: model.now, placeName: model.location.placeName, collapsed: $nowCollapsed)
                 notices
                 Spacer()
-                MeteorBanner(model: model)
-                PassBanner(pass: model.skyPass, now: model.now, isSelected: model.selectedPass != nil) {
+                MeteorBanner(model: model, collapsed: $meteorsCollapsed)
+                PassBanner(pass: model.skyPass, now: model.now, isSelected: model.selectedPass != nil,
+                           collapsed: $passCollapsed) {
                     model.selectedPass = nil
                 }
             }
@@ -52,9 +57,54 @@ struct SkyView: View {
     }
 }
 
+/// A card over the camera view that folds to one line (its title and a short summary) when tapped.
+private struct SkyCard<Accessory: View, Details: View>: View {
+    let title: String
+    var icon: String?
+    let color: Color
+    let summary: String
+    @Binding var collapsed: Bool
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var details: () -> Details
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Group {
+                    if let icon { Label(title, systemImage: icon) } else { Text(title) }
+                }
+                .font(.caption.bold())
+                .foregroundStyle(color)
+                .fixedSize()
+                if collapsed {
+                    Text(summary)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 4)
+                if !collapsed { accessory() }
+                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+            }
+            if !collapsed { details() }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, collapsed ? 9 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .environment(\.colorScheme, .dark)
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture { withAnimation(.snappy(duration: 0.25)) { collapsed.toggle() } }
+        .accessibilityHint(collapsed ? "Tap to show details" : "Tap to fold to one line")
+    }
+}
+
 /// When and where to look for meteors: tonight's best hour, the chosen forecast, or "now" when it's dark and a shower is up.
 private struct MeteorBanner: View {
     @ObservedObject var model: AppModel
+    @Binding var collapsed: Bool
 
     private enum Mode { case selected, now, tonight }
 
@@ -74,16 +124,16 @@ private struct MeteorBanner: View {
     var body: some View {
         if let (mode, forecast, shower) = content {
             let tz = mode == .selected ? (model.meteorSkyPlace?.timeZone ?? .current) : .current
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Label(title(mode), systemImage: "sparkles")
-                        .font(.caption.bold())
-                    Spacer()
+            SkyCard(title: title(mode), icon: "sparkles", color: SkyOverlay.meteorColor,
+                    summary: summary(mode, forecast, shower, tz), collapsed: $collapsed) {
+                HStack(spacing: 12) {
                     if mode == .selected {
-                        Button("Show tonight") { model.meteorSkyForecast = nil }.font(.caption)
+                        Button("Show tonight") { model.meteorSkyForecast = nil }
                     }
+                    Button("Details") { model.tab = .meteors }
                 }
-                .foregroundStyle(SkyOverlay.meteorColor)
+                .font(.caption)
+            } details: {
                 Text(headline(mode, forecast, shower, tz))
                     .font(.title3.bold())
                 Text(whereText(forecast, shower))
@@ -91,12 +141,13 @@ private struct MeteorBanner: View {
                 Text("Expect \(forecast.total.meteorCountText) that hour · \(forecast.conditions.sky.title.lowercased()) sky\(moonNote(forecast))")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .environment(\.colorScheme, .dark)
-            .onTapGesture { model.tab = .meteors }
         }
+    }
+
+    /// One line for the folded card: "Geminids 3:45 AM · W".
+    private func summary(_ mode: Mode, _ f: MeteorForecast, _ s: ShowerForecast, _ tz: TimeZone) -> String {
+        let when = mode == .now ? "now" : f.start.clock(in: tz)
+        return "\(s.shower.name) \(when) · \(s.radiantAtStart.compass)"
     }
 
     private func title(_ mode: Mode) -> String {
@@ -152,33 +203,29 @@ private struct Notice: View {
 private struct NowCard: View {
     let now: ISSNow?
     let placeName: String?
+    @Binding var collapsed: Bool
+
+    private var position: String {
+        guard let sky = now?.sky else { return "Finding your location and the ISS…" }
+        return sky.elevation > 0
+            ? "Above you: \(Int(sky.elevation.rounded()))° up in the \(sky.compass)"
+            : "Below your horizon (\(sky.compass), \(Int(sky.elevation.rounded()))°)"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("ISS NOW").font(.caption.bold()).foregroundStyle(.cyan)
-                Spacer()
-                if let placeName { Text(placeName).font(.caption).foregroundStyle(.secondary) }
-            }
+        SkyCard(title: "ISS NOW", color: .cyan, summary: position, collapsed: $collapsed) {
+            if let placeName { Text(placeName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        } details: {
+            Text(position).font(.headline)
             if let now {
-                let sky = now.sky
-                Text(sky.elevation > 0
-                     ? "Above you: \(Int(sky.elevation.rounded()))° up in the \(sky.compass)"
-                     : "Below your horizon (\(sky.compass), \(Int(sky.elevation.rounded()))°)")
-                    .font(.headline)
                 Text(String(format: "Over %.1f°%@, %.1f°%@ · %.0f km up · %.2f km/s",
                             abs(now.latitude), now.latitude >= 0 ? "N" : "S",
                             abs(now.longitude), now.longitude >= 0 ? "E" : "W",
                             now.altitudeKm, now.speedKmS))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-            } else {
-                Text("Finding your location and the ISS…").font(.headline)
             }
         }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -187,19 +234,19 @@ private struct PassBanner: View {
     let pass: ISSPass?
     let now: ISSNow?
     let isSelected: Bool
+    @Binding var collapsed: Bool
     let clearSelection: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let pass {
-                let inProgress = pass.rise.date <= Date()
-                HStack {
-                    Text(title(pass, inProgress: inProgress)).font(.caption.bold()).foregroundStyle(.yellow)
-                    Spacer()
-                    if isSelected {
-                        Button("Show next", action: clearSelection).font(.caption)
-                    }
+        if let pass {
+            let inProgress = pass.rise.date <= Date()
+            SkyCard(title: title(pass, inProgress: inProgress), color: .yellow,
+                    summary: "\(pass.displayStart.date.dayTitle) \(pass.displayStart.date.clock) · \(pass.displayStart.compass)",
+                    collapsed: $collapsed) {
+                if isSelected {
+                    Button("Show next", action: clearSelection).font(.caption)
                 }
+            } details: {
                 Text("\(pass.displayStart.date.dayTitle), \(pass.displayStart.date.clock)")
                     .font(.title2.bold())
                 Text("Appears \(pass.displayStart.compass), climbs to \(Int(pass.displayPeak.rounded()))°, disappears \(pass.displayEnd.compass)")
@@ -210,14 +257,14 @@ private struct PassBanner: View {
                     Text("Starts \(pass.displayStart.date, style: .relative) from now · lasts \(pass.displayEnd.date.timeIntervalSince(pass.displayStart.date).minutesText)")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            } else {
+            }
+        } else {
+            SkyCard(title: "ISS PASSES", color: .yellow, summary: "Calculating…", collapsed: $collapsed) {
+                EmptyView()
+            } details: {
                 Text("Calculating passes…").font(.headline)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .environment(\.colorScheme, .dark)
     }
 
     private func title(_ pass: ISSPass, inProgress: Bool) -> String {
