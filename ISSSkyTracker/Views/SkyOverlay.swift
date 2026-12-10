@@ -48,18 +48,40 @@ struct SkyProjection {
     }
 }
 
-/// Draws the horizon, compass points, the ISS trajectory and the ISS itself over the camera image.
+/// A meteor shower radiant to draw in the sky view.
+struct RadiantMarker: Identifiable {
+    var id: String
+    var name: String
+    var position: Horizontal
+
+    init(_ forecast: ShowerForecast) {
+        id = forecast.shower.code
+        name = forecast.shower.name
+        position = forecast.radiantAtStart
+    }
+
+    /// The radiant where it is at `date` (it moves across the sky like the stars).
+    init(_ forecast: ShowerForecast, at date: Date, observer: Observer) {
+        id = forecast.shower.code
+        name = forecast.shower.name
+        position = forecast.shower.radiant(at: date, observer: observer)
+    }
+}
+
+/// Draws the horizon, compass points, meteor radiants, the ISS trajectory and the ISS itself over the camera image.
 struct SkyOverlay: View {
     let rotation: [Double]
     let verticalFOV: Double
     let pass: ISSPass?
     let now: ISSNow?
+    var radiants: [RadiantMarker] = []
 
     var body: some View {
         GeometryReader { geo in
             let proj = SkyProjection(rotation: rotation, size: geo.size, verticalFOV: verticalFOV)
             Canvas { ctx, size in
                 drawHorizon(&ctx, proj)
+                for radiant in radiants { drawRadiant(&ctx, proj, radiant) }
                 if let pass { drawPass(&ctx, proj, pass) }
                 drawISS(&ctx, proj)
                 drawGuideArrow(&ctx, proj, size)
@@ -94,6 +116,27 @@ struct SkyOverlay: View {
                         .foregroundColor(label == "N" ? .red : .white),
                      at: CGPoint(x: p.x, y: p.y - 14))
         }
+    }
+
+    // MARK: Meteor radiants
+
+    /// A starburst: meteors from this shower appear anywhere, but their trails all point back to this spot.
+    private func drawRadiant(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ radiant: RadiantMarker) {
+        guard radiant.position.altitude > -2,
+              let p = proj.project(azimuth: radiant.position.azimuth, elevation: radiant.position.altitude) else { return }
+        let color = Color(red: 1, green: 0.55, blue: 0.85)
+        var streaks = Path()
+        for i in 0..<10 {
+            let angle = Double(i) / 10 * 2 * .pi + 0.3
+            let inner = i.isMultiple(of: 2) ? 12.0 : 16.0, outer = i.isMultiple(of: 2) ? 44.0 : 30.0
+            streaks.move(to: CGPoint(x: p.x + inner * cos(angle), y: p.y + inner * sin(angle)))
+            streaks.addLine(to: CGPoint(x: p.x + outer * cos(angle), y: p.y + outer * sin(angle)))
+        }
+        ctx.stroke(streaks, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(color))
+        ctx.draw(Text("\(radiant.name)  \(Int(radiant.position.altitude.rounded()))°")
+                    .font(.subheadline.bold()).foregroundColor(color),
+                 at: CGPoint(x: p.x, y: p.y + 50), anchor: .top)
     }
 
     // MARK: Trajectory

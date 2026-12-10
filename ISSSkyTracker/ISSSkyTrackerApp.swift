@@ -24,6 +24,9 @@ struct ContentView: View {
             PassListView()
                 .tabItem { Label("Passes", systemImage: "calendar") }
                 .tag(AppModel.Tab.passes)
+            MeteorsView()
+                .tabItem { Label("Meteors", systemImage: "sparkles") }
+                .tag(AppModel.Tab.meteors)
         }
         .tint(.yellow)
     }

@@ -13,6 +13,11 @@ be visible from where you are, and draws its trajectory over the live camera vie
 - **Pass detail:** a sky chart of the path, exact appear/peak/disappear times and directions,
   a "Show this pass in the sky" button, and a reminder 10 minutes before the pass starts.
 
+- **Meteor showers:** pick a place (your location or a searched town) and a start time, and the app says
+  which showers are active, where each radiant is (direction, height, rising or sinking) and how many
+  meteors to expect in the next hour. It also gives the best time that night, where to face, the Moon's
+  phase and rise/set times, and a peak-night reminder. "Show in sky" draws the radiants on the camera view.
+
 A pass counts as *visible* when the ISS is lit by the sun, your sky is dark (sun at least 6° below the
 horizon) and the ISS is at least 10° above the horizon.
 
@@ -26,8 +31,37 @@ horizon) and the ISS is at least 10° above the horizon.
 | Pass search and visibility | `ISSSkyTracker/Orbit/PassPredictor.swift` |
 | Phone orientation (CoreMotion, true-north frame) | `ISSSkyTracker/Services/MotionService.swift` |
 | Projection of sky directions onto the camera image | `ISSSkyTracker/Views/SkyOverlay.swift` |
+| Meteor shower catalog (IMO 2026 working list) | `ISSSkyTracker/Resources/meteor_showers.json` |
+| Meteor forecast: radiants, rates, Moon and twilight | `ISSSkyTracker/Orbit/MeteorShowers.swift` |
 
 The orbit code depends only on Foundation, and there are no third-party dependencies.
+
+## Meteor showers
+
+**Data:** the shower list comes from the International Meteor Organization's *Meteor Shower Calendar 2026*:
+Table 5 gives each shower's activity period, peak solar longitude, radiant, speed, population index r and ZHR,
+and Table 6 gives the daily radiant drift. Profile slopes are from Jenniskens (1994) for the major showers and
+are estimates for the minor ones. The IMO 2026 list folds the December Leonis Minorids into the Comae Berenicids,
+so this app does too.
+
+**Model:** for every 10 minutes of the hour the app works out:
+
+- the solar longitude λ (J2000) and the shower's activity, ZHR(λ) = ZHRmax · 10^(−B·|λ − λmax|);
+- the radiant, shifted by its daily drift, precessed to the date and converted to azimuth/altitude;
+- the faintest star you can see (LM), starting from the sky setting (dark rural 6.5, rural/suburban 5.8,
+  suburban 5.0, city 4.0) and lowered for twilight and for moonlight (the Moon's position and phase are computed);
+- the rate you'd see: HR = ZHR · sin(radiant altitude) · r^−(6.5 − LM) · (1 − cloud cover), which is zero with the
+  radiant below the horizon.
+
+These are added up over the hour, plus random (sporadic) meteors, and shown as a range (N ± √N).
+
+**Example:** from Centreville, VA on 2026-12-14 at 11 PM under a suburban sky, the Geminid radiant is in the
+east, 52° up and rising. The Moon has set, and you'd see about 6–13 Geminids plus a few random meteors that hour.
+The Geminid peak was 14 hours earlier (Dec 14, 14h UT) and rates fall quickly after it. A dark site would give
+about four times as many.
+
+**Limits:** the sky setting is your estimate, and the app does not forecast clouds. Real rates vary from year to year,
+and outbursts can happen.
 
 ## Building
 

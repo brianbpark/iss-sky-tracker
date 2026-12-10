@@ -16,12 +16,15 @@ struct SkyView: View {
             }
             if let rotation = motion.rotation {
                 SkyOverlay(rotation: rotation, verticalFOV: camera.verticalFOV,
-                           pass: model.skyPass, now: model.now)
+                           pass: model.skyPass, now: model.now, radiants: model.skyRadiants)
                     .ignoresSafeArea()
             }
             VStack(spacing: 10) {
                 NowCard(now: model.now, placeName: model.location.placeName)
                 notices
+                if let meteors = model.meteorSkyForecast {
+                    MeteorChip(forecast: meteors, place: model.meteorSkyPlace) { model.meteorSkyForecast = nil }
+                }
                 Spacer()
                 PassBanner(pass: model.skyPass, now: model.now, isSelected: model.selectedPass != nil) {
                     model.selectedPass = nil
@@ -48,6 +51,36 @@ struct SkyView: View {
         if let error = model.errorMessage {
             Notice(icon: "wifi.exclamationmark", text: error)
         }
+    }
+}
+
+/// Says which meteor forecast's radiants are drawn, with a button to go back to tonight's.
+private struct MeteorChip: View {
+    let forecast: MeteorForecast
+    let place: SkyPlace?
+    let clear: () -> Void
+
+    private var label: String {
+        let tz = place?.timeZone ?? .current
+        let when = forecast.start.dayAndClock(in: tz)
+        if let place, !place.isCurrentLocation { return "Meteor radiants as seen from \(place.name), \(when)" }
+        return "Meteor radiants for \(when)"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sparkles")
+            Text(label)
+                .font(.footnote.bold())
+                .lineLimit(2)
+            Spacer()
+            Button(action: clear) { Image(systemName: "xmark.circle.fill") }
+                .accessibilityLabel("Stop showing these radiants")
+        }
+        .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.85))
+        .padding(10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .environment(\.colorScheme, .dark)
     }
 }
 

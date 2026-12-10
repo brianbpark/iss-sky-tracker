@@ -40,3 +40,52 @@ enum NotificationService {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier(for: pass)])
     }
 }
+
+// MARK: - Meteor shower peaks
+
+extension NotificationService {
+    static func identifier(for shower: MeteorShower, peak: Date) -> String {
+        "meteor-\(shower.code)-\(Int(peak.timeIntervalSince1970 / 86_400))"
+    }
+
+    /// 8 PM local time on the evening nearest the peak.
+    static func peakEvening(_ peak: Date, timeZone: TimeZone) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let day = cal.startOfDay(for: peak)
+        let candidates = [-1, 0, 1].compactMap { offset -> Date? in
+            cal.date(byAdding: .day, value: offset, to: day).flatMap { cal.date(bySettingHour: 20, minute: 0, second: 0, of: $0) }
+        }
+        return candidates.min { abs($0.timeIntervalSince(peak)) < abs($1.timeIntervalSince(peak)) } ?? peak
+    }
+
+    static func isScheduled(_ shower: MeteorShower, peak: Date) async -> Bool {
+        let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return pending.contains { $0.identifier == identifier(for: shower, peak: peak) }
+    }
+
+    /// Returns the time the reminder will go off, or nil if notifications are off or the evening has passed.
+    static func schedulePeak(_ shower: MeteorShower, peak: Date, timeZone: TimeZone) async -> Date? {
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return nil }
+        let fire = peakEvening(peak, timeZone: timeZone)
+        let interval = fire.timeIntervalSinceNow
+        guard interval > 1 else { return nil }
+
+        let content = UNMutableNotificationContent()
+        content.title = "\(shower.name) peak tonight"
+        if let zhr = shower.zhr {
+            content.body = "Up to \(Int(zhr)) meteors an hour under a dark sky. Open ISS Sky to see where the radiant is and how many you can expect."
+        } else {
+            content.body = "Open ISS Sky to see where the radiant is tonight."
+        }
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: identifier(for: shower, peak: peak), content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false))
+        do { try await center.add(request); return fire } catch { return nil }
+    }
+
+    static func cancel(_ shower: MeteorShower, peak: Date) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier(for: shower, peak: peak)])
+    }
+}

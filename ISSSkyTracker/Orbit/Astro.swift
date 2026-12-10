@@ -102,3 +102,148 @@ struct Observer: Hashable {
         return (az, asin(up / range) / Astro.deg, range)
     }
 }
+
+// MARK: - Sky coordinates, Sun and Moon
+
+/// A direction on the sky in equatorial coordinates (degrees).
+struct Equatorial: Hashable {
+    var ra: Double      // right ascension, 0–360°
+    var dec: Double     // declination, −90…90°
+}
+
+/// A direction on the local sky (degrees): azimuth from true north, clockwise; altitude above the horizon.
+struct Horizontal: Hashable {
+    var azimuth: Double
+    var altitude: Double
+    var compass: String { Astro.compass(azimuth) }
+}
+
+/// The Moon as seen from one place at one moment.
+struct MoonState {
+    var position: Horizontal      // topocentric (parallax applied)
+    var illumination: Double      // illuminated fraction, 0–1
+    var isWaxing: Bool
+
+    var phaseName: String {
+        switch illumination {
+        case ..<0.03: return "New Moon"
+        case ..<0.40: return isWaxing ? "Waxing crescent" : "Waning crescent"
+        case ..<0.60: return isWaxing ? "First quarter" : "Last quarter"
+        case ..<0.97: return isWaxing ? "Waxing gibbous" : "Waning gibbous"
+        default: return "Full Moon"
+        }
+    }
+}
+
+extension Astro {
+    /// Julian centuries since J2000.0.
+    static func centuries(_ date: Date) -> Double { (julianDate(date) - 2_451_545.0) / 36_525 }
+
+    static func normalized(_ degrees: Double) -> Double {
+        let d = degrees.truncatingRemainder(dividingBy: 360)
+        return d < 0 ? d + 360 : d
+    }
+
+    /// Signed difference a − b folded into −180…180°.
+    static func angleDifference(_ a: Double, _ b: Double) -> Double {
+        var d = (a - b).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d <= -180 { d += 360 }
+        return d
+    }
+
+    /// Apparent ecliptic longitude of the Sun for the equinox of date (degrees). Good to ~0.01°.
+    static func solarLongitudeOfDate(_ date: Date) -> Double {
+        let n = julianDate(date) - 2_451_545.0
+        let L = 280.460 + 0.9856474 * n
+        let g = (357.528 + 0.9856003 * n) * deg
+        return normalized(L + 1.915 * sin(g) + 0.020 * sin(2 * g))
+    }
+
+    /// Solar longitude referred to the J2000.0 equinox, the convention used by meteor-shower tables (degrees).
+    static func solarLongitude(_ date: Date) -> Double {
+        normalized(solarLongitudeOfDate(date) - 1.3969713 * centuries(date))
+    }
+
+    /// Equatorial direction of an inertial (equator-of-date) vector.
+    static func equatorial(_ v: Vec3) -> Equatorial {
+        Equatorial(ra: normalized(atan2(v.y, v.x) / deg), dec: asin(v.z / v.length) / deg)
+    }
+
+    /// Precesses J2000.0 coordinates to the equinox of `date` (Meeus ch. 21, low-accuracy form; fine for a few decades).
+    static func precessFromJ2000(_ p: Equatorial, to date: Date) -> Equatorial {
+        let years = centuries(date) * 100
+        let a = p.ra * deg, d = p.dec * deg
+        let dRA = (46.1244 + 20.0431 * sin(a) * tan(d)) * years / 3600
+        let dDec = 20.0431 * cos(a) * years / 3600
+        return Equatorial(ra: normalized(p.ra + dRA), dec: p.dec + dDec)
+    }
+
+    /// Local altitude/azimuth of an equatorial direction (equinox of date) for an observer.
+    static func horizontal(_ p: Equatorial, observer: Observer, date: Date) -> Horizontal {
+        let lst = gmst(date) + observer.longitude * deg
+        let h = lst - p.ra * deg
+        let lat = observer.latitude * deg, dec = p.dec * deg
+        let east = -cos(dec) * sin(h)
+        let north = cos(lat) * sin(dec) - sin(lat) * cos(dec) * cos(h)
+        let up = sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(h)
+        return Horizontal(azimuth: normalized(atan2(east, north) / deg),
+                          altitude: asin(max(-1, min(1, up))) / deg)
+    }
+
+    static func sunHorizontal(observer: Observer, date: Date) -> Horizontal {
+        horizontal(equatorial(sunPosition(date)), observer: observer, date: date)
+    }
+
+    /// Low-precision lunar position (Astronomical Almanac): ecliptic longitude/latitude of date and
+    /// horizontal parallax, all in degrees. Good to ~0.3°.
+    static func moonEcliptic(_ date: Date) -> (longitude: Double, latitude: Double, parallax: Double) {
+        let t = centuries(date)
+        func s(_ a: Double, _ b: Double) -> Double { sin((a + b * t) * deg) }
+        func c(_ a: Double, _ b: Double) -> Double { cos((a + b * t) * deg) }
+        let lon = 218.32 + 481_267.881 * t
+            + 6.29 * s(135.0, 477_198.87) - 1.27 * s(259.3, -413_335.36)
+            + 0.66 * s(235.7, 890_534.22) + 0.21 * s(269.9, 954_397.74)
+            - 0.19 * s(357.5, 35_999.05) - 0.11 * s(186.5, 966_404.03)
+        let lat = 5.13 * s(93.3, 483_202.02) + 0.28 * s(228.2, 960_400.89)
+            - 0.28 * s(318.3, 6_003.15) - 0.17 * s(217.6, -407_332.21)
+        let par = 0.9508 + 0.0518 * c(135.0, 477_198.87) + 0.0095 * c(259.3, -413_335.36)
+            + 0.0078 * c(235.7, 890_534.22) + 0.0028 * c(269.9, 954_397.74)
+        return (normalized(lon), lat, par)
+    }
+
+    static func moon(observer: Observer, date: Date) -> MoonState {
+        let m = moonEcliptic(date)
+        let eps = (23.439 - 0.0000004 * (julianDate(date) - 2_451_545.0)) * deg
+        let l = m.longitude * deg, b = m.latitude * deg
+        let v = Vec3(x: cos(b) * cos(l),
+                     y: cos(eps) * cos(b) * sin(l) - sin(eps) * sin(b),
+                     z: sin(eps) * cos(b) * sin(l) + cos(eps) * sin(b))
+        var pos = horizontal(equatorial(v), observer: observer, date: date)
+        pos.altitude -= m.parallax * cos(pos.altitude * deg)          // geocentric → topocentric
+        let elongation = angleDifference(m.longitude, solarLongitudeOfDate(date))
+        let cosPsi = cos(b) * cos(elongation * deg)
+        return MoonState(position: pos, illumination: (1 - cosPsi) / 2, isWaxing: elongation > 0)
+    }
+
+    /// First time after `start` (within `within` seconds) at which `altitude` crosses `threshold`
+    /// in the given direction, to about a minute. Nil if it doesn't.
+    static func nextCrossing(from start: Date, within: TimeInterval = 86_400, step: TimeInterval = 600,
+                             threshold: Double, rising: Bool, altitude: (Date) -> Double) -> Date? {
+        var t0 = start, a0 = altitude(start)
+        while t0.timeIntervalSince(start) < within {
+            let t1 = t0.addingTimeInterval(step), a1 = altitude(t1)
+            let crosses = rising ? (a0 < threshold && a1 >= threshold) : (a0 >= threshold && a1 < threshold)
+            if crosses {
+                var lo = t0, hi = t1
+                while hi.timeIntervalSince(lo) > 30 {
+                    let mid = lo.addingTimeInterval(hi.timeIntervalSince(lo) / 2)
+                    let above = altitude(mid) >= threshold
+                    if above == rising { hi = mid } else { lo = mid }
+                }
+                return hi
+            }
+            t0 = t1; a0 = a1
+        }
+        return nil
+    }
+}

@@ -35,3 +35,44 @@ extension TimeInterval {
         return m < 1 ? "< 1 min" : "\(m) min"
     }
 }
+
+extension Date {
+    func clock(in tz: TimeZone) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = tz
+        return formatted(style)
+    }
+
+    func dayAndClock(in tz: TimeZone) -> String {
+        var style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day().hour().minute()
+        style.timeZone = tz
+        return formatted(style)
+    }
+}
+
+extension ShowerForecast {
+    /// "peaked 14 h ago", "peaks in 3 h", "at its peak now", "peak Dec 22".
+    func peakText(from start: Date, timeZone tz: TimeZone) -> String {
+        let hours = peak.timeIntervalSince(start) / 3600
+        if abs(hours) < 1 { return "at its peak now" }
+        if abs(hours) < 36 {
+            let h = Int(abs(hours).rounded())
+            return hours > 0 ? "peaks in \(h) h" : "peaked \(h) h ago"
+        }
+        var style = Date.FormatStyle().month(.abbreviated).day()
+        style.timeZone = tz
+        return "peak \(peak.formatted(style))"
+    }
+
+    var radiantText: String {
+        let a = radiantAtStart
+        if maxRadiantAltitude <= 0 { return "radiant below the horizon" }
+        if a.altitude <= 0 { return "radiant rising in the \(radiantAtEnd.compass)" }
+        return "radiant in the \(a.compass), \(Int(a.altitude.rounded()))° up and \(isRising ? "rising" : "sinking")"
+    }
+
+    /// The one-line answer: "Geminids · peaked 14 h ago · radiant in the E, 52° up and rising · expect about 6–13 in the next hour".
+    func summary(from start: Date, timeZone tz: TimeZone) -> String {
+        "\(shower.name) · \(peakText(from: start, timeZone: tz)) · \(radiantText) · expect \(expected.meteorCountText) in the next hour"
+    }
+}

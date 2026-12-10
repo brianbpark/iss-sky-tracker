@@ -5,7 +5,7 @@ import CoreLocation
 /// App-wide state: orbital elements, the user's location, predicted passes and the live ISS position.
 @MainActor
 final class AppModel: ObservableObject {
-    enum Tab: Hashable { case sky, passes }
+    enum Tab: Hashable { case sky, passes, meteors }
 
     @Published var tab: Tab = .sky
     /// A pass the user picked to show in the sky view (otherwise the current or next visible one is shown).
@@ -15,6 +15,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var now: ISSNow?
     @Published private(set) var errorMessage: String?
     @Published private(set) var isLoading = false
+    /// A meteor forecast the user chose to show in the sky view ("Show in sky").
+    @Published var meteorSkyForecast: MeteorForecast?
+    @Published var meteorSkyPlace: SkyPlace?
+    /// The next hour's meteor forecast for the current location, refreshed every few minutes.
+    @Published private(set) var meteorNow: MeteorForecast?
+    private var lastMeteorUpdate: Date?
 
     let location = LocationService()
     private let tleService = TLEService()
@@ -62,7 +68,32 @@ final class AppModel: ObservableObject {
         selectedPass ?? currentPass ?? nextVisiblePass ?? passes.first
     }
 
+    /// Meteor radiants drawn in the camera view: the chosen forecast's, otherwise tonight's showers worth watching.
+    var skyRadiants: [RadiantMarker] {
+        if let chosen = meteorSkyForecast {
+            let shown = chosen.worthLooking.isEmpty
+                ? chosen.showers.filter { $0.radiantAtStart.altitude > 0 && !$0.shower.isVariable }.prefix(3).map { $0 }
+                : chosen.worthLooking
+            return shown.map { RadiantMarker($0) }
+        }
+        return (meteorNow?.worthLooking ?? []).map { RadiantMarker($0, at: Date(), observer: meteorNow!.observer) }
+    }
+
     // MARK: - Updates
+
+    private func updateMeteors(force: Bool = false) {
+        guard let loc = location.location else { return }
+        let date = Date()
+        if !force, let last = lastMeteorUpdate, date.timeIntervalSince(last) < 300 { return }
+        lastMeteorUpdate = date
+        let observer = Observer(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        Task {
+            let forecast = await Task.detached(priority: .utility) {
+                MeteorForecaster(observer: observer).forecast(start: date, includeBestTime: false)
+            }.value
+            meteorNow = forecast
+        }
+    }
 
     private func loadTLE(force: Bool) async {
         isLoading = true
@@ -94,6 +125,7 @@ final class AppModel: ObservableObject {
             predictor.passes(from: Date(), days: 10)
         }.value
         passes = result
+        updateMeteors(force: true)
         if let selected = selectedPass {
             selectedPass = result.first { abs($0.rise.date.timeIntervalSince(selected.rise.date)) < 120 }
         }
@@ -101,6 +133,7 @@ final class AppModel: ObservableObject {
     }
 
     private func tick() {
+        updateMeteors()
         guard let predictor else { return }
         let date = Date()
         now = predictor.now(date)
