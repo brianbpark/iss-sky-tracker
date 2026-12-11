@@ -96,7 +96,7 @@ struct MoonView: View {
             reminders.insert(event.id)
             message = nil
         } else {
-            message = "Couldn't set a reminder: notifications are off for ISS Sky, or it's too close to the time."
+            message = "Couldn't set a reminder: notifications are off for Moonies, or it's too close to the time."
         }
     }
 }

@@ -1,7 +1,10 @@
-# ISS Sky Tracker
+# Moonies
 
-An iPhone app that uses your location to predict when the International Space Station will
-be visible from where you are, and draws its trajectory over the live camera view when you point the phone at the sky.
+An iPhone app that uses your location to tell you when and where to look up: International Space Station passes,
+meteor showers, the full Moon rising or setting, and night rocket launches from the East Coast. Point the phone at the
+sky and it draws each one over the live camera view.
+
+(The Xcode project and bundle ID keep the original name, ISS Sky Tracker.)
 
 ## Features
 

@@ -19,7 +19,7 @@ targets:
     info:
       path: ISSSkyTracker/Info.plist
       properties:
-        CFBundleDisplayName: ISS Sky
+        CFBundleDisplayName: Moonies
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:

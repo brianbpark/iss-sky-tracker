@@ -92,7 +92,7 @@ struct LaunchesView: View {
             reminders.insert(sighting.id)
             message = nil
         } else {
-            message = "Couldn't set a reminder: notifications are off for ISS Sky, the launch time isn't set yet, or it's too soon."
+            message = "Couldn't set a reminder: notifications are off for Moonies, the launch time isn't set yet, or it's too soon."
         }
     }
 }

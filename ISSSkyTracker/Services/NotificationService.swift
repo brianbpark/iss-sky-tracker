@@ -75,9 +75,9 @@ extension NotificationService {
         let content = UNMutableNotificationContent()
         content.title = "\(shower.name) peak tonight"
         if let zhr = shower.zhr {
-            content.body = "Up to \(Int(zhr)) meteors an hour under a dark sky. Open ISS Sky to see where the radiant is and how many you can expect."
+            content.body = "Up to \(Int(zhr)) meteors an hour under a dark sky. Open Moonies to see where the radiant is and how many you can expect."
         } else {
-            content.body = "Open ISS Sky to see where the radiant is tonight."
+            content.body = "Open Moonies to see where the radiant is tonight."
         }
         content.sound = .default
         let request = UNNotificationRequest(identifier: identifier(for: shower, peak: peak), content: content,
