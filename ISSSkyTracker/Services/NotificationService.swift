@@ -89,3 +89,45 @@ extension NotificationService {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier(for: shower, peak: peak)])
     }
 }
+
+// MARK: - Full Moon rises and sets
+
+extension NotificationService {
+    static let moonLeadTime: TimeInterval = 20 * 60
+
+    static func identifier(for event: MoonHorizonEvent) -> String { "moon-\(event.id)" }
+
+    static func isScheduled(_ event: MoonHorizonEvent) async -> Bool {
+        let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return pending.contains { $0.identifier == identifier(for: event) }
+    }
+
+    /// 20 minutes before a moonrise, or before the best view of a moonset starts.
+    /// Returns when it will go off, or nil if notifications are off or it's too late.
+    static func schedule(_ event: MoonHorizonEvent) async -> Date? {
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return nil }
+        let anchor = event.kind == .rise ? event.date : event.bestStart
+        let fire = anchor.addingTimeInterval(-moonLeadTime)
+        let interval = fire.timeIntervalSinceNow
+        guard interval > 1 else { return nil }
+
+        let content = UNMutableNotificationContent()
+        switch event.kind {
+        case .rise:
+            content.title = "Full Moon rises in 20 minutes"
+            content.body = "Look \(event.compass), low on the horizon, at \(event.date.clock). Best \(event.bestStart.clock)–\(event.bestEnd.clock): \(event.lookText)."
+        case .set:
+            content.title = "Full Moon sets soon"
+            content.body = "Look \(event.compass), low in the sky, from \(event.bestStart.clock) until it sets at \(event.date.clock): \(event.lookText)."
+        }
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: identifier(for: event), content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false))
+        do { try await center.add(request); return fire } catch { return nil }
+    }
+
+    static func cancel(_ event: MoonHorizonEvent) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier(for: event)])
+    }
+}

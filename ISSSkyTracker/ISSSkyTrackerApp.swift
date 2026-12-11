@@ -27,6 +27,9 @@ struct ContentView: View {
             MeteorsView()
                 .tabItem { Label("Meteors", systemImage: "sparkles") }
                 .tag(AppModel.Tab.meteors)
+            MoonView()
+                .tabItem { Label("Moon", systemImage: "moon.fill") }
+                .tag(AppModel.Tab.moon)
         }
         .tint(.yellow)
     }

@@ -27,6 +27,11 @@ extension Date {
         return formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
     var shortDay: String { formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
+    /// "Today", "Tomorrow" or "Tue, Dec 22".
+    var shortDayTitle: String {
+        if Calendar.current.isDateInToday(self) || Calendar.current.isDateInTomorrow(self) { return dayTitle }
+        return shortDay
+    }
 }
 
 extension TimeInterval {

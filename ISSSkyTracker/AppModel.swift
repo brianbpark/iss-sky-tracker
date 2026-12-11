@@ -5,7 +5,7 @@ import CoreLocation
 /// App-wide state: orbital elements, the user's location, predicted passes and the live ISS position.
 @MainActor
 final class AppModel: ObservableObject {
-    enum Tab: Hashable { case sky, passes, meteors }
+    enum Tab: Hashable { case sky, passes, meteors, moon }
 
     @Published var tab: Tab = .sky
     /// A pass the user picked to show in the sky view (otherwise the current or next visible one is shown).
@@ -30,6 +30,14 @@ final class AppModel: ObservableObject {
         }
     }
     private var lastMeteorUpdate: Date?
+    /// Near-full moonrises and moonsets for the next two months at the current location.
+    @Published private(set) var moonEvents: [MoonHorizonEvent] = []
+    /// A moonrise/moonset the user picked to show in the sky view (otherwise the next good one is shown).
+    @Published var selectedMoonEvent: MoonHorizonEvent?
+    @Published private(set) var moonNow: MoonState?
+    @Published private(set) var nextFullMoon: Date?
+    private var lastMoonUpdate: Date?
+    private var lastMoonLocation: CLLocation?
 
     let location = LocationService()
     private let tleService = TLEService()
@@ -91,6 +99,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The moonrise or moonset drawn in the camera view.
+    var skyMoonEvent: MoonHorizonEvent? {
+        selectedMoonEvent ?? MoonForecaster.featured(moonEvents, after: Date())
+    }
+
     /// Active showers with real activity (ZHR of 2 or more), strongest first, at most three.
     private static func mainShowers(_ forecast: MeteorForecast) -> [ShowerForecast] {
         Array(forecast.showers
@@ -119,6 +132,28 @@ final class AppModel: ObservableObject {
             }.value
             meteorNow = now
             meteorBest = best
+        }
+    }
+
+    private func updateMoon() {
+        guard let loc = location.location else { return }
+        let date = Date()
+        let observer = Observer(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        moonNow = Astro.moon(observer: observer, date: date)
+        let moved = lastMoonLocation.map { loc.distance(from: $0) > 5_000 } ?? true
+        if !moved, let last = lastMoonUpdate, date.timeIntervalSince(last) < 3600 { return }
+        lastMoonUpdate = date
+        lastMoonLocation = loc
+        Task {
+            let (events, full) = await Task.detached(priority: .utility) {
+                (MoonForecaster(observer: observer).events(from: date, days: 60),
+                 Astro.fullMoons(from: date, to: date.addingTimeInterval(31 * 86_400)).first)
+            }.value
+            moonEvents = events
+            nextFullMoon = full
+            if let selected = selectedMoonEvent {
+                selectedMoonEvent = events.first { $0.kind == selected.kind && abs($0.date.timeIntervalSince(selected.date)) < 600 }
+            }
         }
     }
 
@@ -161,6 +196,8 @@ final class AppModel: ObservableObject {
 
     private func tick() {
         updateMeteors()
+        updateMoon()
+        if let moon = selectedMoonEvent, moon.bestEnd < Date() { selectedMoonEvent = nil }
         guard let predictor else { return }
         let date = Date()
         now = predictor.now(date)

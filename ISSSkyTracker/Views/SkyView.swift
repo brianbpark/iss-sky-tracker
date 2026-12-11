@@ -9,6 +9,7 @@ struct SkyView: View {
     @AppStorage("sky.collapsed.now") private var nowCollapsed = false
     @AppStorage("sky.collapsed.meteors") private var meteorsCollapsed = false
     @AppStorage("sky.collapsed.pass") private var passCollapsed = false
+    @AppStorage("sky.collapsed.moon") private var moonCollapsed = false
 
     var body: some View {
         ZStack {
@@ -20,13 +21,15 @@ struct SkyView: View {
             }
             if let rotation = motion.rotation {
                 SkyOverlay(rotation: rotation, verticalFOV: camera.verticalFOV,
-                           pass: model.skyPass, now: model.now, radiants: model.skyRadiants)
+                           pass: model.skyPass, now: model.now, radiants: model.skyRadiants,
+                           moonEvent: model.skyMoonEvent, moonNow: model.moonNow)
                     .ignoresSafeArea()
             }
             VStack(spacing: 10) {
                 NowCard(now: model.now, placeName: model.location.placeName, collapsed: $nowCollapsed)
                 notices
                 Spacer()
+                MoonBanner(model: model, collapsed: $moonCollapsed)
                 MeteorBanner(model: model, collapsed: $meteorsCollapsed)
                 PassBanner(pass: model.skyPass, now: model.now, isSelected: model.selectedPass != nil,
                            collapsed: $passCollapsed) {
@@ -98,6 +101,45 @@ private struct SkyCard<Accessory: View, Details: View>: View {
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture { withAnimation(.snappy(duration: 0.25)) { collapsed.toggle() } }
         .accessibilityHint(collapsed ? "Tap to show details" : "Tap to fold to one line")
+    }
+}
+
+/// When and where the near-full Moon rises or sets, and when it looks best.
+private struct MoonBanner: View {
+    @ObservedObject var model: AppModel
+    @Binding var collapsed: Bool
+
+    var body: some View {
+        if let event = model.skyMoonEvent {
+            let isSelected = model.selectedMoonEvent != nil
+            SkyCard(title: title(event, isSelected: isSelected), icon: "moon.fill", color: SkyOverlay.moonColor,
+                    summary: "\(event.date.shortDayTitle) \(event.date.clock) · \(event.compass)", collapsed: $collapsed) {
+                HStack(spacing: 12) {
+                    if isSelected {
+                        Button("Show next") { model.selectedMoonEvent = nil }
+                    }
+                    Button("Details") { model.tab = .moon }
+                }
+                .font(.caption)
+            } details: {
+                Text("\(event.date.shortDayTitle), \(event.date.clock) in the \(event.compass)")
+                    .font(.title3.bold())
+                Text("Best \(event.bestStart.clock)–\(event.bestEnd.clock) while it's low · \(event.rating.title)")
+                    .font(.subheadline)
+                Text(event.skyText)
+                    .font(.caption)
+                Text("\(Int((event.illumination * 100).rounded()))% full\(event.isSupermoon ? " · Supermoon" : "") · Full Moon \(event.fullMoon.shortDay)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func title(_ e: MoonHorizonEvent, isSelected: Bool) -> String {
+        let now = Date()
+        if e.kind == .rise, now >= e.date, now <= e.bestEnd { return "MOON RISING NOW – LOOK \(e.compass)!" }
+        if e.kind == .set, now >= e.bestStart, now <= e.date { return "MOON SETTING NOW – LOOK \(e.compass)!" }
+        let kind = e.kind == .rise ? "MOONRISE" : "MOONSET"
+        return isSelected ? "SELECTED \(kind)" : "FULL MOON · \(kind)"
     }
 }
 

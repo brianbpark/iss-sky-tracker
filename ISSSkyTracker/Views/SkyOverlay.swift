@@ -79,6 +79,8 @@ struct SkyOverlay: View {
     let pass: ISSPass?
     let now: ISSNow?
     var radiants: [RadiantMarker] = []
+    var moonEvent: MoonHorizonEvent?
+    var moonNow: MoonState?
 
     var body: some View {
         GeometryReader { geo in
@@ -87,10 +89,13 @@ struct SkyOverlay: View {
                 drawHorizon(&ctx, proj)
                 if let main = radiants.first(where: \.isPrimary) { drawWatchArea(&ctx, proj, main) }
                 for radiant in radiants { drawRadiant(&ctx, proj, radiant) }
+                if let moonEvent { drawMoonPath(&ctx, proj, moonEvent) }
+                drawMoonNow(&ctx, proj)
                 if let pass { drawPass(&ctx, proj, pass) }
                 drawISS(&ctx, proj)
                 drawGuideArrow(&ctx, proj, size)
                 drawRadiantArrow(&ctx, proj, size)
+                drawMoonArrow(&ctx, proj, size)
             }
             .overlay(alignment: .center) { crosshair(proj) }
         }
@@ -178,6 +183,110 @@ struct SkyOverlay: View {
                   color: Self.meteorColor, margin: CGSize(width: 70, height: 175))
     }
 
+    // MARK: Moon
+
+    static let moonColor = Color(red: 1, green: 0.7, blue: 0.4)
+
+    /// The Moon's path from the horizon up to 15° (or down to the horizon), with the best stretch highlighted.
+    /// Time labels sit on one side of the path and the "Best" label on the other, so they don't collide.
+    private func drawMoonPath(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ event: MoonHorizonEvent) {
+        let color = Self.moonColor
+        let points = event.path.map { proj.project(azimuth: $0.position.azimuth, elevation: $0.position.altitude) }
+
+        /// Unit normal to the path at sample i, pointing to the right-hand side of the screen.
+        func normal(_ i: Int) -> CGVector {
+            let a = points[max(0, i - 1)] ?? points[i], b = points[min(points.count - 1, i + 1)] ?? points[i]
+            guard let a, let b else { return CGVector(dx: 1, dy: 0) }
+            let dx = b.x - a.x, dy = b.y - a.y, len = max(hypot(dx, dy), 0.001)
+            var n = CGVector(dx: -dy / len, dy: dx / len)
+            if n.dx < 0 || (n.dx == 0 && n.dy > 0) { n = CGVector(dx: -n.dx, dy: -n.dy) }
+            return n
+        }
+
+        var all = Path(), best = Path()
+        for i in 1..<max(points.count, 1) {
+            guard let a = points[i - 1], let b = points[i] else { continue }
+            var seg = Path(); seg.move(to: a); seg.addLine(to: b)
+            all.addPath(seg)
+            let t0 = event.path[i - 1].date, t1 = event.path[i].date
+            if t1 > event.bestStart && t0 < event.bestEnd { best.addPath(seg) }
+        }
+        ctx.stroke(all, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 6]))
+        ctx.stroke(best, with: .color(color.opacity(0.3)), style: StrokeStyle(lineWidth: 12, lineCap: .round))
+        ctx.stroke(best, with: .color(color), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+
+        // Time ticks every 15 minutes, labels on the right-hand side; none right next to the rise/set label.
+        var previousSlot: Int?
+        for (i, s) in event.path.enumerated() {
+            let slot = Int(s.date.timeIntervalSince1970 / 900)
+            defer { previousSlot = slot }
+            let tickDate = Date(timeIntervalSince1970: Double(slot) * 900)
+            guard let prev = previousSlot, slot != prev, abs(tickDate.timeIntervalSince(event.date)) > 6 * 60,
+                  let p = points[i], proj.isOnScreen(p) else { continue }
+            let n = normal(i)
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.white))
+            ctx.draw(Text(tickDate.clock).font(.caption2.monospacedDigit()).foregroundColor(.white),
+                     at: CGPoint(x: p.x + n.dx * 12, y: p.y + n.dy * 12), anchor: .leading)
+        }
+
+        // Where it touches the horizon.
+        let edgeIndex = event.kind == .rise ? 0 : event.path.count - 1
+        if let p = points[edgeIndex] {
+            var half = Path()
+            half.addArc(center: p, radius: 9, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            half.closeSubpath()
+            ctx.fill(half, with: .color(color))
+            // Labels go below the horizon, where nothing else is drawn.
+            let verb = event.kind == .rise ? "Moonrise" : "Moonset"
+            drawCentered(&ctx, proj, Text("\(verb) \(event.date.clock)").font(.subheadline.bold()).foregroundColor(color),
+                         at: CGPoint(x: p.x, y: p.y + 10))
+            drawCentered(&ctx, proj, Text("Best \(event.bestStart.clock)–\(event.bestEnd.clock) while it's low").font(.caption.bold())
+                            .foregroundColor(color.opacity(0.9)),
+                         at: CGPoint(x: p.x, y: p.y + 32))
+        }
+
+        // The Moon at its best spot: just clear of the horizon, big and orange.
+        // While it's actually up, the live "Moon now" marker takes its place.
+        guard let b = event.bestPoint, let i = event.path.firstIndex(of: b), let p = points[i] else { return }
+        let r = 14.0
+        let moonIsUp = (moonNow?.position.altitude ?? -90) > -1 && Date() >= event.path.first!.date && Date() <= event.path.last!.date
+        if !moonIsUp {
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r * 1.8, y: p.y - r * 1.8, width: r * 3.6, height: r * 3.6)),
+                     with: .color(color.opacity(0.18)))
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(color))
+        }
+    }
+
+    /// Draws text centered under `point`, slid sideways if needed so it stays on screen.
+    private func drawCentered(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ text: Text, at point: CGPoint) {
+        let resolved = ctx.resolve(text)
+        let half = resolved.measure(in: proj.size).width / 2
+        let x = min(max(point.x, half + 8), proj.size.width - half - 8)
+        ctx.draw(resolved, at: CGPoint(x: x, y: point.y), anchor: .top)
+    }
+
+    /// The Moon where it is right now, when it's up.
+    private func drawMoonNow(_ ctx: inout GraphicsContext, _ proj: SkyProjection) {
+        guard let moon = moonNow, moon.position.altitude > -1 else { return }
+        let alt = moon.position.altitude + Astro.refraction(moon.position.altitude)
+        guard let p = proj.project(azimuth: moon.position.azimuth, elevation: alt) else { return }
+        let r = 16.0
+        ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(0.15)))
+        ctx.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)),
+                   with: .color(.white.opacity(0.9)), lineWidth: 2)
+        ctx.draw(Text("Moon \(Int((moon.illumination * 100).rounded()))%").font(.caption.bold()).foregroundColor(.white),
+                 at: CGPoint(x: p.x, y: p.y - r - 4), anchor: .bottom)
+    }
+
+    /// Orange arrow toward the best spot for the featured moonrise/moonset when it's out of frame.
+    private func drawMoonArrow(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ size: CGSize) {
+        guard let event = moonEvent, let target = event.bestPoint?.position else { return }
+        if let p = proj.project(azimuth: target.azimuth, elevation: target.altitude), proj.isOnScreen(p, inset: 30) { return }
+        drawArrow(&ctx, proj, size, azimuth: target.azimuth, elevation: target.altitude,
+                  label: event.kind == .rise ? "Moonrise" : "Moonset",
+                  color: Self.moonColor, margin: CGSize(width: 57, height: 158))
+    }
+
     // MARK: Trajectory
 
     private func drawPass(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ pass: ISSPass) {
@@ -261,8 +370,14 @@ struct SkyOverlay: View {
         arrow.closeSubpath()
         let transform = CGAffineTransform(translationX: tip.x, y: tip.y).rotated(by: angle)
         ctx.fill(arrow.applying(transform), with: .color(color))
-        let labelPoint = CGPoint(x: tip.x - 34 * cos(angle), y: tip.y - 34 * sin(angle))
-        ctx.draw(Text(label).font(.caption.bold()).foregroundColor(color), at: labelPoint)
+        // Label just behind the arrow's tail, anchored so the text runs away from the arrow.
+        let c = cos(angle), s = sin(angle)
+        let labelPoint = CGPoint(x: tip.x - 22 * c, y: tip.y - 22 * s)
+        let anchor: UnitPoint
+        if c < -0.4 { anchor = s < -0.4 ? .topLeading : (s > 0.4 ? .bottomLeading : .leading) }
+        else if c > 0.4 { anchor = s < -0.4 ? .topTrailing : (s > 0.4 ? .bottomTrailing : .trailing) }
+        else { anchor = s < 0 ? .top : .bottom }
+        ctx.draw(Text(label).font(.caption.bold()).foregroundColor(color), at: labelPoint, anchor: anchor)
     }
 
     private func crosshair(_ proj: SkyProjection) -> some View {

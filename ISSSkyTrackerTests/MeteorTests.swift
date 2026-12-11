@@ -131,3 +131,89 @@ final class MeteorTests: XCTestCase {
         XCTAssertEqual(9.0.meteorCountText, "about 6–12")
     }
 }
+
+final class MoonTests: XCTestCase {
+    // Washington, DC. Reference values: US Naval Observatory (aa.usno.navy.mil), Dec 2026, EST = UTC−5.
+    let dc = Observer(latitude: 38.8895, longitude: -77.0353)
+
+    func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+
+    func testFullMoonTime() {
+        // USNO: Full Moon 2026-12-24 01:28 UT.
+        let fulls = Astro.fullMoons(from: date("2026-12-10T00:00:00Z"), to: date("2027-01-10T00:00:00Z"))
+        XCTAssertEqual(fulls.count, 1)
+        XCTAssertEqual(fulls[0].timeIntervalSince(date("2026-12-24T01:28:00Z")), 0, accuracy: 20 * 60)
+    }
+
+    func testMoonriseAndMoonsetTimesMatchUSNO() {
+        let events = MoonForecaster(observer: dc).events(from: date("2026-12-20T12:00:00Z"), days: 8)
+        let expected: [(MoonHorizonEvent.Kind, String)] = [
+            (.rise, "2026-12-23T21:18:00Z"),   // Dec 23 4:18 PM EST
+            (.set, "2026-12-24T13:13:00Z"),    // Dec 24 8:13 AM
+            (.rise, "2026-12-24T22:35:00Z"),   // Dec 24 5:35 PM
+            (.set, "2026-12-25T14:03:00Z"),    // Dec 25 9:03 AM
+            (.rise, "2026-12-25T23:55:00Z"),   // Dec 25 6:55 PM
+        ]
+        for (kind, iso) in expected {
+            let target = date(iso)
+            let match = events.first { $0.kind == kind && abs($0.date.timeIntervalSince(target)) < 30 * 60 }
+            XCTAssertNotNil(match, "no \(kind) near \(iso)")
+            if let match { XCTAssertEqual(match.date.timeIntervalSince(target), 0, accuracy: 4 * 60, "\(kind) \(iso)") }
+        }
+        XCTAssertTrue(events.allSatisfy { $0.illumination >= MoonForecaster.minIllumination })
+        XCTAssertTrue(events.allSatisfy { abs($0.fullMoon.timeIntervalSince(date("2026-12-24T01:28:00Z"))) < 3600 })
+    }
+
+    func testDecember23MoonriseIsTheBestOfTheFullMoon() {
+        let events = MoonForecaster(observer: dc).events(from: date("2026-12-20T12:00:00Z"), days: 8)
+        guard let rise = events.first(where: { $0.kind == .rise && abs($0.date.timeIntervalSince(self.date("2026-12-23T21:18:00Z"))) < 1800 }) else {
+            return XCTFail("missing Dec 23 moonrise")
+        }
+        // Rises 33 min before the 4:51 PM sunset, in the ENE, 100% lit: the sky glows while it's low.
+        XCTAssertEqual(rise.rating, .excellent)
+        XCTAssertTrue(rise.compass.hasPrefix("NE") || rise.compass.hasPrefix("ENE"), rise.compass)
+        XCTAssertGreaterThan(rise.sunAltitude, -6)
+        XCTAssertLessThan(rise.sunAltitude, 6)
+        XCTAssertTrue(MoonForecaster.bestPerFullMoon(events).contains(rise.id))
+        XCTAssertEqual(rise.timingText, "Rises 33 min before sunset")
+        XCTAssertTrue(rise.isSupermoon)
+
+        // The best window runs while the Moon climbs from 1° to 10°, starting just after it rises.
+        XCTAssertGreaterThan(rise.bestStart, rise.date)
+        XCTAssertLessThan(rise.bestStart.timeIntervalSince(rise.date), 20 * 60)
+        XCTAssertGreaterThan(rise.bestEnd.timeIntervalSince(rise.bestStart), 30 * 60)
+        XCTAssertLessThan(rise.bestEnd.timeIntervalSince(rise.bestStart), 90 * 60)
+        XCTAssertEqual(rise.path.first?.date, rise.date)
+        XCTAssertGreaterThanOrEqual(rise.path.last!.position.altitude, MoonForecaster.pathTop)
+        XCTAssertEqual(rise.bestPoint!.position.altitude, MoonForecaster.bestAltitude, accuracy: 0.5)
+    }
+
+    func testMoonsetPathRunsDownToTheHorizon() {
+        let events = MoonForecaster(observer: dc).events(from: date("2026-12-20T12:00:00Z"), days: 8)
+        guard let set = events.first(where: { $0.kind == .set }) else { return XCTFail("no moonset") }
+        XCTAssertEqual(set.path.last?.date, set.date)
+        XCTAssertGreaterThan(set.path.first!.position.altitude, set.path.last!.position.altitude)
+        XCTAssertTrue((225...315).contains(set.azimuth), "full Moon in December sets in the WNW, got \(set.azimuth)")
+    }
+
+    func testScoring() {
+        XCTAssertEqual(MoonForecaster.skyScore(sunAltitude: -3), 1)
+        XCTAssertLessThan(MoonForecaster.skyScore(sunAltitude: 15), MoonForecaster.skyScore(sunAltitude: -20))
+        XCTAssertGreaterThan(MoonForecaster.score(illumination: 1, sunAltitude: -2),
+                             MoonForecaster.score(illumination: 0.91, sunAltitude: -2))
+        XCTAssertEqual(Astro.refraction(0), 0.48, accuracy: 0.05)
+        XCTAssertLessThan(Astro.refraction(45), 0.02)
+    }
+
+    func testFeaturedIsTheBestOfTheComingFullMoon() {
+        let start = date("2026-12-20T12:00:00Z")
+        let events = MoonForecaster(observer: dc).events(from: start, days: 8)
+        let featured = MoonForecaster.featured(events, after: start)
+        XCTAssertEqual(featured?.kind, .rise)
+        XCTAssertEqual(featured!.date.timeIntervalSince(date("2026-12-23T21:18:00Z")), 0, accuracy: 4 * 60)
+
+        // While a moonrise is under way, that one is shown.
+        let live = events.first { $0.kind == .rise && $0.rating == .good }!
+        XCTAssertEqual(MoonForecaster.featured(events, after: live.date.addingTimeInterval(600))?.id, live.id)
+    }
+}

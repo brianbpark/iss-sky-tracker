@@ -17,6 +17,10 @@ be visible from where you are, and draws its trajectory over the live camera vie
   which showers are active, where each radiant is (direction, height, rising or sinking) and how many
   meteors to expect in the next hour. It also gives the best time that night, where to face, the Moon's
   phase and rise/set times, and a peak-night reminder. "Show in sky" draws the radiants on the camera view.
+- **Full Moon rises and sets:** every moonrise and moonset within about 3 days of full Moon for the next
+  two months, rated Excellent / Good / Fair by how full the Moon is and how bright the sky is around it.
+  The camera view draws the Moon's path from the horizon up to 15°, highlights the stretch when it looks
+  biggest and most orange (1–10° up) and points an arrow to it. Reminders go off 20 minutes ahead.
 
 A pass counts as *visible* when the ISS is lit by the sun, your sky is dark (sun at least 6° below the
 horizon) and the ISS is at least 10° above the horizon.
@@ -33,6 +37,7 @@ horizon) and the ISS is at least 10° above the horizon.
 | Projection of sky directions onto the camera image | `ISSSkyTracker/Views/SkyOverlay.swift` |
 | Meteor shower catalog (IMO 2026 working list) | `ISSSkyTracker/Resources/meteor_showers.json` |
 | Meteor forecast: radiants, rates, Moon and twilight | `ISSSkyTracker/Orbit/MeteorShowers.swift` |
+| Moonrise/moonset search, full Moon times and ratings | `ISSSkyTracker/Orbit/MoonEvents.swift` |
 
 The orbit code depends only on Foundation, and there are no third-party dependencies.
 
@@ -62,6 +67,24 @@ about four times as many.
 
 **Limits:** the sky setting is your estimate, and the app does not forecast clouds. Real rates vary from year to year,
 and outbursts can happen.
+
+## Full Moon rises and sets
+
+**When:** the Moon's position comes from the Astronomical Almanac's low-precision series (about 0.3°), with
+parallax for your location. A rise or set is when the Moon's top edge touches a flat horizon (center 34′ of
+refraction plus the Moon's semi-diameter below it). Against the US Naval Observatory for Washington, DC in
+December 2026, rise and set times agree within 2 minutes and the full Moon time within about 12 minutes.
+
+**Where it looks best:** a low Moon looks biggest and most orange, so the app highlights the time it spends
+1–10° above the horizon and marks the spot 3° up. Each event is scored by how full the Moon is (90–98%+) and by
+the Sun's height while the Moon is 3° up: best with the Sun between +2° and −6° (glowing twilight), lower in
+daylight (pale Moon) or full darkness. The camera view shows the best-scoring event of the coming full Moon,
+or one happening right now.
+
+**Example:** from Washington, DC the full Moon rises on Wed, Dec 23, 2026 at 4:18 PM in the NE, 33 minutes
+before sunset, rated Excellent (a supermoon, about 357,700 km away).
+
+**Limits:** hills, trees and buildings delay the rise and hide the first minutes. The app assumes a flat horizon.
 
 ## Building
 
