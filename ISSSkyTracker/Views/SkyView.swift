@@ -66,6 +66,8 @@ struct SkyView: View {
 private struct SkyCard<Accessory: View, Details: View>: View {
     let title: String
     var icon: String?
+    /// An asset-catalog image to use instead of an SF Symbol.
+    var image: String?
     let color: Color
     let summary: String
     @Binding var collapsed: Bool
@@ -76,7 +78,15 @@ private struct SkyCard<Accessory: View, Details: View>: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 Group {
-                    if let icon { Label(title, systemImage: icon) } else { Text(title) }
+                    if let image {
+                        Label { Text(title) } icon: {
+                            Image(image).resizable().scaledToFit().frame(width: 14, height: 14)
+                        }
+                    } else if let icon {
+                        Label(title, systemImage: icon)
+                    } else {
+                        Text(title)
+                    }
                 }
                 .font(.caption.bold())
                 .foregroundStyle(color)
@@ -115,7 +125,7 @@ private struct LaunchBanner: View {
         if let s = model.skyLaunch, let appears = s.appears, let peak = s.peak {
             let isSelected = model.selectedLaunchID != nil
             let launch = s.launch
-            SkyCard(title: title(s, isSelected: isSelected), icon: "flame.fill", color: SkyOverlay.launchColor,
+            SkyCard(title: title(s, isSelected: isSelected), image: "rocket", color: SkyOverlay.launchColor,
                     summary: "\(launch.net.shortDayTitle) \(launch.net.clock) · look \(appears.position.compass)",
                     collapsed: $collapsed) {
                 HStack(spacing: 12) {
