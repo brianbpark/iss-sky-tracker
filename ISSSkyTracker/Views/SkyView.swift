@@ -49,7 +49,7 @@ struct SkyView: View {
             Notice(icon: "location.slash", text: "Location access is off. Turn it on in Settings to predict passes for where you are.")
         }
         if motion.isUnavailable {
-            Notice(icon: "gyroscope", text: "This device has no compass/motion sensors, so the sky overlay can't be shown. Use the Passes tab.")
+            Notice(icon: "gyroscope", text: "This device has no compass/motion sensors, so the sky overlay can't be shown. Use the ISS tab.")
         } else if motion.needsCalibration {
             Notice(icon: "arrow.triangle.2.circlepath", text: "Compass needs calibrating: move your phone in a figure-8.")
         }

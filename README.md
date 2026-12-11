@@ -118,7 +118,7 @@ may be a guess, and launches slip or scrub often. Treat the path as a guide to w
 ## Building
 
 Requires a Mac with **Xcode 16 or newer** (free from the Mac App Store). You need an iPhone to test the camera and compass;
-the simulator has no camera or compass, but the Passes tab works there.
+the simulator has no camera or compass, but the ISS tab works there.
 
 1. Open `ISSSkyTracker.xcodeproj` in Xcode.
 2. Select the **ISSSkyTracker** target → *Signing & Capabilities* → choose your Team

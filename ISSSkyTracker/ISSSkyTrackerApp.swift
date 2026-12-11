@@ -22,7 +22,7 @@ struct ContentView: View {
                 .tabItem { Label("Sky", systemImage: "camera.viewfinder") }
                 .tag(AppModel.Tab.sky)
             PassListView()
-                .tabItem { Label("Passes", systemImage: "calendar") }
+                .tabItem { Label("ISS", image: "satellite") }
                 .tag(AppModel.Tab.passes)
             MeteorsView()
                 .tabItem { Label("Meteors", systemImage: "sparkles") }
