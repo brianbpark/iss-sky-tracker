@@ -21,6 +21,10 @@ be visible from where you are, and draws its trajectory over the live camera vie
   two months, rated Excellent / Good / Fair by how full the Moon is and how bright the sky is around it.
   The camera view draws the Moon's path from the horizon up to 15°, highlights the stretch when it looks
   biggest and most orange (1–10° up) and points an arrow to it. Reminders go off 20 minutes ahead.
+- **Rocket launches:** upcoming launches from Cape Canaveral, Kennedy Space Center and Wallops Island, with
+  whether you can see each one from where you are: when it appears, in which direction, how high it climbs and
+  whether its exhaust plume will be lit by the Sun. The camera view draws the estimated climb with a tick every
+  minute, marks where it appears and where the engine cuts off, and points an arrow to it.
 
 A pass counts as *visible* when the ISS is lit by the sun, your sky is dark (sun at least 6° below the
 horizon) and the ISS is at least 10° above the horizon.
@@ -38,6 +42,8 @@ horizon) and the ISS is at least 10° above the horizon.
 | Meteor shower catalog (IMO 2026 working list) | `ISSSkyTracker/Resources/meteor_showers.json` |
 | Meteor forecast: radiants, rates, Moon and twilight | `ISSSkyTracker/Orbit/MeteorShowers.swift` |
 | Moonrise/moonset search, full Moon times and ratings | `ISSSkyTracker/Orbit/MoonEvents.swift` |
+| Launch schedule from [The Space Devs](https://thespacedevs.com) Launch Library 2, cached (1 h; 10 min near a launch) | `ISSSkyTracker/Services/LaunchService.swift` |
+| Launch heading estimate, ascent model and visibility | `ISSSkyTracker/Orbit/Launches.swift` |
 
 The orbit code depends only on Foundation, and there are no third-party dependencies.
 
@@ -85,6 +91,29 @@ or one happening right now.
 before sunset, rated Excellent (a supermoon, about 357,700 km away).
 
 **Limits:** hills, trees and buildings delay the rise and hide the first minutes. The app assumes a flat horizon.
+
+## Rocket launches
+
+**Schedule:** Launch Library 2's free API (`launches/upcoming`, locations Cape Canaveral SFS, Kennedy Space Center
+and Wallops). Launches whose time is only known to the day or month are listed but not drawn.
+
+**Heading:** launch providers rarely publish trajectories, so the app estimates the heading from the target orbit:
+ISS and other ~52° orbits head northeast up the coast from Florida (southeast from Wallops), geostationary and
+Moon missions head east, and polar orbits head south. When the mission doesn't say (Starlink, unnamed low-orbit
+payloads, suborbital tests) the heading is marked as a guess, and you can pick another in the Launches tab.
+
+**Climb:** a typical Falcon 9 ascent to low orbit: about 65 km up at first-stage cutoff (T+2:30) and about 200 km
+up and 1,500 km downrange at second-stage cutoff (T+8:40). The app follows that along the heading on a great
+circle and works out where it appears from your location every 5 seconds. It counts as visible at least 3° above
+your horizon with the Sun at least 5° below it. The plume is "sunlit" when the rocket is outside Earth's shadow.
+
+**Example:** the Falcon 9 Amazon Leo (LF-04) launch on Sat, Dec 19, 2026 at 3:53 AM from Cape Canaveral heads
+northeast. From Centreville, VA it appears low in the south at about 3:57 AM (T+4:05), climbs to 14° in the
+southeast and stays in view until the engine cuts off at T+8:40. A launch heading east or southeast stays too low
+to see from northern Virginia.
+
+**Limits:** real ascents differ by rocket and mission (smaller rockets like Electron climb differently), the heading
+may be a guess, and launches slip or scrub often. Treat the path as a guide to where to look, not an exact track.
 
 ## Building
 

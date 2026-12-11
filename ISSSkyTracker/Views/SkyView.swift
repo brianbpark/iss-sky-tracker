@@ -10,6 +10,7 @@ struct SkyView: View {
     @AppStorage("sky.collapsed.meteors") private var meteorsCollapsed = false
     @AppStorage("sky.collapsed.pass") private var passCollapsed = false
     @AppStorage("sky.collapsed.moon") private var moonCollapsed = false
+    @AppStorage("sky.collapsed.launch") private var launchCollapsed = false
 
     var body: some View {
         ZStack {
@@ -22,13 +23,14 @@ struct SkyView: View {
             if let rotation = motion.rotation {
                 SkyOverlay(rotation: rotation, verticalFOV: camera.verticalFOV,
                            pass: model.skyPass, now: model.now, radiants: model.skyRadiants,
-                           moonEvent: model.skyMoonEvent, moonNow: model.moonNow)
+                           moonEvent: model.skyMoonEvent, moonNow: model.moonNow, launch: model.skyLaunch)
                     .ignoresSafeArea()
             }
             VStack(spacing: 10) {
                 NowCard(now: model.now, placeName: model.location.placeName, collapsed: $nowCollapsed)
                 notices
                 Spacer()
+                LaunchBanner(model: model, collapsed: $launchCollapsed)
                 MoonBanner(model: model, collapsed: $moonCollapsed)
                 MeteorBanner(model: model, collapsed: $meteorsCollapsed)
                 PassBanner(pass: model.skyPass, now: model.now, isSelected: model.selectedPass != nil,
@@ -101,6 +103,47 @@ private struct SkyCard<Accessory: View, Details: View>: View {
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture { withAnimation(.snappy(duration: 0.25)) { collapsed.toggle() } }
         .accessibilityHint(collapsed ? "Tap to show details" : "Tap to fold to one line")
+    }
+}
+
+/// When and where to look for the next rocket launch you can see.
+private struct LaunchBanner: View {
+    @ObservedObject var model: AppModel
+    @Binding var collapsed: Bool
+
+    var body: some View {
+        if let s = model.skyLaunch, let appears = s.appears, let peak = s.peak {
+            let isSelected = model.selectedLaunchID != nil
+            let launch = s.launch
+            SkyCard(title: title(s, isSelected: isSelected), icon: "flame.fill", color: SkyOverlay.launchColor,
+                    summary: "\(launch.net.shortDayTitle) \(launch.net.clock) · look \(appears.position.compass)",
+                    collapsed: $collapsed) {
+                HStack(spacing: 12) {
+                    if isSelected {
+                        Button("Show next") { model.selectedLaunchID = nil }
+                    }
+                    Button("Details") { model.tab = .launches }
+                }
+                .font(.caption)
+            } details: {
+                Text("\(launch.net.shortDayTitle), \(launch.net.clock) · \(launch.rocket)")
+                    .font(.title3.bold())
+                Text("\(launch.mission) from \(launch.siteName)")
+                    .font(.subheadline)
+                Text("Look \(appears.position.compass) from \(appears.date.clock) (\(appears.secondsAfterLiftoff.missionClock)) · climbs to \(Int(peak.position.altitude.rounded()))° in the \(peak.position.compass) · in view about \(Int((s.visibleDuration / 60).rounded())) min\(s.hasSunlitPlume ? " · sunlit plume likely" : "")")
+                    .font(.caption)
+                Text("\(launch.statusName) · heading \(s.heading.label.lowercased())\(s.heading.isGuess ? " (estimated)" : "") · times often slip")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func title(_ s: LaunchSighting, isSelected: Bool) -> String {
+        let now = Date()
+        if now >= s.launch.net, let d = s.disappears, now <= d.date {
+            return "LAUNCHING NOW – LOOK \(s.appears?.position.compass ?? "")!"
+        }
+        return isSelected ? "SELECTED LAUNCH" : "ROCKET LAUNCH"
     }
 }
 

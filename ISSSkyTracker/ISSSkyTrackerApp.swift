@@ -30,6 +30,9 @@ struct ContentView: View {
             MoonView()
                 .tabItem { Label("Moon", systemImage: "moon.fill") }
                 .tag(AppModel.Tab.moon)
+            LaunchesView()
+                .tabItem { Label("Launches", systemImage: "flame.fill") }
+                .tag(AppModel.Tab.launches)
         }
         .tint(.yellow)
     }

@@ -5,7 +5,7 @@ import CoreLocation
 /// App-wide state: orbital elements, the user's location, predicted passes and the live ISS position.
 @MainActor
 final class AppModel: ObservableObject {
-    enum Tab: Hashable { case sky, passes, meteors, moon }
+    enum Tab: Hashable { case sky, passes, meteors, moon, launches }
 
     @Published var tab: Tab = .sky
     /// A pass the user picked to show in the sky view (otherwise the current or next visible one is shown).
@@ -39,6 +39,21 @@ final class AppModel: ObservableObject {
     private var lastMoonUpdate: Date?
     private var lastMoonLocation: CLLocation?
 
+    /// Upcoming East Coast launches and how each would look from the current location.
+    @Published private(set) var launchSightings: [LaunchSighting] = []
+    /// A launch the user picked to show in the sky view (otherwise the next visible one is shown).
+    @Published var selectedLaunchID: String?
+    @Published private(set) var launchesFetchedAt: Date?
+    @Published private(set) var launchError: String?
+    /// Headings the user picked for launches whose trajectory isn't published (launch id → azimuth).
+    @Published private(set) var launchHeadingChoices: [String: Double] =
+        UserDefaults.standard.dictionary(forKey: "launchHeadings") as? [String: Double] ?? [:]
+    private let launchService = LaunchService()
+    private var launches: [Launch] = []
+    private var nextLaunchFetch: Date = .distantPast
+    private var lastLaunchLocation: CLLocation?
+    private var isFetchingLaunches = false
+
     let location = LocationService()
     private let tleService = TLEService()
     private var predictor: PassPredictor?
@@ -66,6 +81,7 @@ final class AppModel: ObservableObject {
     }
 
     func refresh() async {
+        updateLaunches(force: true)
         await loadTLE(force: true)
     }
 
@@ -102,6 +118,27 @@ final class AppModel: ObservableObject {
     /// The moonrise or moonset drawn in the camera view.
     var skyMoonEvent: MoonHorizonEvent? {
         selectedMoonEvent ?? MoonForecaster.featured(moonEvents, after: Date())
+    }
+
+    /// The launch drawn in the camera view.
+    var skyLaunch: LaunchSighting? {
+        if let id = selectedLaunchID, let chosen = launchSightings.first(where: { $0.id == id }) { return chosen }
+        return LaunchSightingModel.featured(launchSightings, after: Date())
+    }
+
+    func heading(for launch: Launch) -> LaunchHeading {
+        if let az = launchHeadingChoices[launch.id],
+           let choice = LaunchTrajectory.choices(for: launch).first(where: { abs($0.azimuth - az) < 0.5 }) {
+            return choice
+        }
+        return LaunchTrajectory.estimate(for: launch)
+    }
+
+    /// Pick a heading for a launch, or nil to go back to the app's estimate.
+    func setHeading(_ heading: LaunchHeading?, for launch: Launch) {
+        launchHeadingChoices[launch.id] = heading?.azimuth
+        UserDefaults.standard.set(launchHeadingChoices, forKey: "launchHeadings")
+        recomputeLaunchSightings()
     }
 
     /// Active showers with real activity (ZHR of 2 or more), strongest first, at most three.
@@ -157,6 +194,54 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func updateLaunches(force: Bool = false) {
+        let date = Date()
+        if !isFetchingLaunches, force || date >= nextLaunchFetch {
+            isFetchingLaunches = true
+            // Refresh every 10 minutes when a launch is within 3 hours (times slip), otherwise hourly.
+            let soon = launches.contains { $0.hasLaunchTime && abs($0.net.timeIntervalSince(date)) < 3 * 3600 }
+            let maxAge: TimeInterval = force ? 0 : (soon ? 600 : 3600)
+            Task {
+                if launches.isEmpty, let cached = launchService.cached() {
+                    launches = cached.launches
+                    launchesFetchedAt = cached.fetchedAt
+                    recomputeLaunchSightings()
+                }
+                do {
+                    let result = try await launchService.load(maxAge: maxAge)
+                    launches = result.launches
+                    launchesFetchedAt = result.fetchedAt
+                    launchError = nil
+                    nextLaunchFetch = Date().addingTimeInterval(soon ? 600 : 3600)
+                } catch {
+                    launchError = "Couldn't download the launch schedule. Showing the last one saved."
+                    nextLaunchFetch = Date().addingTimeInterval(600)
+                }
+                isFetchingLaunches = false
+                recomputeLaunchSightings()
+                await NotificationService.refreshLaunchReminders(launchSightings)
+            }
+        } else if !launches.isEmpty, let loc = location.location,
+                  lastLaunchLocation.map({ loc.distance(from: $0) > 5_000 }) ?? true {
+            recomputeLaunchSightings()      // first location fix, or the user moved
+        }
+        if let id = selectedLaunchID, let chosen = launchSightings.first(where: { $0.id == id }),
+           chosen.launch.net.addingTimeInterval(LaunchSightingModel.engineCutoff) < date {
+            selectedLaunchID = nil
+        }
+    }
+
+    private func recomputeLaunchSightings() {
+        guard let loc = location.location else { return }
+        lastLaunchLocation = loc
+        let observer = Observer(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        let cutoff = Date().addingTimeInterval(-15 * 60)
+        launchSightings = launches
+            .filter { $0.net > cutoff }
+            .map { LaunchSightingModel.sighting(for: $0, heading: heading(for: $0), observer: observer) }
+            .sorted { $0.launch.net < $1.launch.net }
+    }
+
     private func loadTLE(force: Bool) async {
         isLoading = true
         defer { isLoading = false }
@@ -197,6 +282,7 @@ final class AppModel: ObservableObject {
     private func tick() {
         updateMeteors()
         updateMoon()
+        updateLaunches()
         if let moon = selectedMoonEvent, moon.bestEnd < Date() { selectedMoonEvent = nil }
         guard let predictor else { return }
         let date = Date()

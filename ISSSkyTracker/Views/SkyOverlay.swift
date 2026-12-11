@@ -81,6 +81,7 @@ struct SkyOverlay: View {
     var radiants: [RadiantMarker] = []
     var moonEvent: MoonHorizonEvent?
     var moonNow: MoonState?
+    var launch: LaunchSighting?
 
     var body: some View {
         GeometryReader { geo in
@@ -91,11 +92,13 @@ struct SkyOverlay: View {
                 for radiant in radiants { drawRadiant(&ctx, proj, radiant) }
                 if let moonEvent { drawMoonPath(&ctx, proj, moonEvent) }
                 drawMoonNow(&ctx, proj)
+                if let launch { drawLaunch(&ctx, proj, launch) }
                 if let pass { drawPass(&ctx, proj, pass) }
                 drawISS(&ctx, proj)
                 drawGuideArrow(&ctx, proj, size)
                 drawRadiantArrow(&ctx, proj, size)
                 drawMoonArrow(&ctx, proj, size)
+                drawLaunchArrow(&ctx, proj, size)
             }
             .overlay(alignment: .center) { crosshair(proj) }
         }
@@ -285,6 +288,78 @@ struct SkyOverlay: View {
         drawArrow(&ctx, proj, size, azimuth: target.azimuth, elevation: target.altitude,
                   label: event.kind == .rise ? "Moonrise" : "Moonset",
                   color: Self.moonColor, margin: CGSize(width: 57, height: 158))
+    }
+
+    // MARK: Rocket launch
+
+    static let launchColor = Color(red: 0.4, green: 1, blue: 0.6)
+    static let plumeColor = Color(red: 0.65, green: 0.85, blue: 1)
+
+    /// The rocket's climb as seen from here: dim where it's too low or the sky is too bright, bright green
+    /// where you can see it, with a blue glow where the exhaust plume is lit by the Sun.
+    private func drawLaunch(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ s: LaunchSighting) {
+        let points = s.path.map { $0.position.altitude > -3 ? proj.project(azimuth: $0.position.azimuth, elevation: $0.position.altitude) : nil }
+        var hidden = Path(), seen = Path(), plume = Path()
+        for i in 1..<max(points.count, 1) {
+            guard let a = points[i - 1], let b = points[i] else { continue }
+            var seg = Path(); seg.move(to: a); seg.addLine(to: b)
+            let p = s.path[i - 1], q = s.path[i]
+            if p.visible && q.visible {
+                seen.addPath(seg)
+                if p.sunlit && q.sunlit { plume.addPath(seg) }
+            } else {
+                hidden.addPath(seg)
+            }
+        }
+        ctx.stroke(hidden, with: .color(.white.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 6]))
+        ctx.stroke(plume, with: .color(Self.plumeColor.opacity(0.35)), style: StrokeStyle(lineWidth: 18, lineCap: .round))
+        ctx.stroke(seen, with: .color(Self.launchColor.opacity(0.3)), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+        ctx.stroke(seen, with: .color(Self.launchColor), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+
+        // A tick every minute after liftoff, labelled with the clock time and mission clock.
+        for (i, point) in s.path.enumerated() where point.visible && Int(point.secondsAfterLiftoff) % 60 == 0 {
+            guard let p = points[i], proj.isOnScreen(p) else { continue }
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.white))
+            ctx.draw(Text("\(point.date.clock) · \(point.secondsAfterLiftoff.missionClock)")
+                        .font(.caption2.monospacedDigit()).foregroundColor(.white),
+                     at: CGPoint(x: p.x, y: p.y + 6), anchor: .top)
+        }
+
+        if let a = s.appears, let i = s.path.firstIndex(of: a), let p = points[i] {
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)), with: .color(Self.launchColor))
+            ctx.draw(Text("Appears \(a.date.clock) (\(a.secondsAfterLiftoff.missionClock))").font(.caption.bold())
+                        .foregroundColor(Self.launchColor),
+                     at: CGPoint(x: p.x, y: p.y - 10), anchor: .bottom)
+        }
+        if let d = s.disappears, let i = s.path.firstIndex(of: d), let p = points[i], d != s.appears {
+            let cutoff = d.secondsAfterLiftoff >= LaunchSightingModel.engineCutoff - 1
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white))
+            ctx.draw(Text("\(cutoff ? "Engine off" : "Drops out of view") \(d.date.clock)").font(.caption.bold())
+                        .foregroundColor(.white),
+                     at: CGPoint(x: p.x, y: p.y - 9), anchor: .bottom)
+        }
+
+        // Which way the launch site is (it's below your horizon unless you're close).
+        if let p = proj.project(azimuth: s.padAzimuth, elevation: 0), proj.isOnScreen(p, inset: 10) {
+            var mark = Path()
+            mark.move(to: CGPoint(x: p.x - 7, y: p.y + 3)); mark.addLine(to: CGPoint(x: p.x + 7, y: p.y + 3))
+            mark.addLine(to: CGPoint(x: p.x, y: p.y + 14)); mark.closeSubpath()
+            ctx.fill(mark, with: .color(Self.launchColor.opacity(0.8)))
+            drawCentered(&ctx, proj, Text("\(s.launch.siteName) · \(Int(s.padDistanceKm.rounded())) km").font(.caption2.bold())
+                            .foregroundColor(Self.launchColor.opacity(0.9)),
+                         at: CGPoint(x: p.x, y: p.y + 16))
+        }
+    }
+
+    /// Green arrow toward where the rocket appears (or where it is, during the launch) when out of frame.
+    private func drawLaunchArrow(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ size: CGSize) {
+        guard let s = launch, let appears = s.appears else { return }
+        let now = Date()
+        let inFlight = s.path.last { $0.visible && $0.date <= now }
+        let target = inFlight ?? appears
+        if let p = proj.project(azimuth: target.position.azimuth, elevation: target.position.altitude), proj.isOnScreen(p, inset: 30) { return }
+        drawArrow(&ctx, proj, size, azimuth: target.position.azimuth, elevation: target.position.altitude,
+                  label: inFlight == nil ? "Rocket appears" : "Rocket", color: Self.launchColor, margin: CGSize(width: 50, height: 150))
     }
 
     // MARK: Trajectory

@@ -131,3 +131,53 @@ extension NotificationService {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier(for: event)])
     }
 }
+
+// MARK: - Rocket launches
+
+extension NotificationService {
+    static let launchLeadTime: TimeInterval = 15 * 60
+
+    /// One reminder per launch, so it can be moved when the launch slips.
+    static func identifier(for launch: Launch) -> String { "launch-\(launch.id)" }
+
+    static func isScheduled(_ launch: Launch) async -> Bool {
+        let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return pending.contains { $0.identifier == identifier(for: launch) }
+    }
+
+    /// 15 minutes before liftoff. Returns when it will go off, or nil if notifications are off or it's too late.
+    static func schedule(_ sighting: LaunchSighting, requestPermission: Bool = true) async -> Date? {
+        let center = UNUserNotificationCenter.current()
+        if requestPermission {
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return nil }
+        }
+        let launch = sighting.launch
+        let fire = launch.net.addingTimeInterval(-launchLeadTime)
+        let interval = fire.timeIntervalSinceNow
+        guard interval > 1, launch.hasLaunchTime else { return nil }
+
+        let content = UNMutableNotificationContent()
+        content.title = "\(launch.rocket) launch in 15 minutes"
+        var body = "\(launch.mission) from \(launch.siteName) at \(launch.net.clock)."
+        if let appears = sighting.appears, let peak = sighting.peak {
+            body += " Look \(appears.position.compass), low on the horizon, from about \(appears.date.clock); it climbs to \(Int(peak.position.altitude.rounded()))° in the \(peak.position.compass)."
+        }
+        body += " Launch times often slip – check the status."
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: identifier(for: launch), content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false))
+        do { try await center.add(request); return fire } catch { return nil }
+    }
+
+    static func cancel(_ launch: Launch) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier(for: launch)])
+    }
+
+    /// Moves existing launch reminders when a launch time changes (scrubs and slips are common).
+    static func refreshLaunchReminders(_ sightings: [LaunchSighting]) async {
+        for sighting in sightings where await isScheduled(sighting.launch) {
+            if await schedule(sighting, requestPermission: false) == nil { cancel(sighting.launch) }
+        }
+    }
+}
