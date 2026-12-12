@@ -420,7 +420,7 @@ struct SkyOverlay: View {
         if let sky = now?.sky, sky.elevation > 0 {
             target = (sky.azimuth, sky.elevation, "ISS")
         } else if let pass {
-            target = (pass.displayStart.azimuth, pass.displayStart.elevation, "Appears here")
+            target = (pass.displayStart.azimuth, pass.displayStart.elevation, "ISS")
         } else {
             return
         }
