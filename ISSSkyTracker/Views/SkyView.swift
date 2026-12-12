@@ -74,36 +74,65 @@ private struct SkyCard<Accessory: View, Details: View>: View {
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var details: () -> Details
 
+    private var titleView: some View {
+        Group {
+            if let image {
+                Label { Text(title) } icon: {
+                    Image(image).resizable().scaledToFit().frame(width: 14, height: 14)
+                }
+            } else if let icon {
+                Label(title, systemImage: icon)
+            } else {
+                Text(title)
+            }
+        }
+        .font(.caption.bold())
+        .foregroundStyle(color)
+        .fixedSize()
+    }
+
+    private var summaryText: some View {
+        Text(summary).font(.subheadline.weight(.semibold))
+    }
+
+    private var chevron: some View {
+        Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+            .font(.caption.bold())
+            .foregroundStyle(.secondary)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                Group {
-                    if let image {
-                        Label { Text(title) } icon: {
-                            Image(image).resizable().scaledToFit().frame(width: 14, height: 14)
+            if collapsed {
+                // Title and summary on one line if the whole summary fits, otherwise the summary goes underneath.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        titleView
+                        summaryText.fixedSize()
+                        Spacer(minLength: 4)
+                        chevron
+                    }
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            titleView
+                            summaryText
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .truncationMode(.tail)
                         }
-                    } else if let icon {
-                        Label(title, systemImage: icon)
-                    } else {
-                        Text(title)
+                        Spacer(minLength: 4)
+                        chevron
                     }
                 }
-                .font(.caption.bold())
-                .foregroundStyle(color)
-                .fixedSize()
-                if collapsed {
-                    Text(summary)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+            } else {
+                HStack(spacing: 8) {
+                    titleView
+                    Spacer(minLength: 4)
+                    accessory()
+                    chevron
                 }
-                Spacer(minLength: 4)
-                if !collapsed { accessory() }
-                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
+                details()
             }
-            if !collapsed { details() }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, collapsed ? 9 : 12)
@@ -365,6 +394,6 @@ private struct PassBanner: View {
     private func title(_ pass: ISSPass, inProgress: Bool) -> String {
         if inProgress { return pass.isVisible ? "HAPPENING NOW – LOOK UP!" : "PASSING OVERHEAD NOW" }
         if isSelected { return "SELECTED PASS" }
-        return pass.isVisible ? "NEXT VISIBLE PASS" : "NEXT PASS"
+        return pass.isVisible ? "INTERNATIONAL SPACE STATION" : "NEXT PASS"
     }
 }
