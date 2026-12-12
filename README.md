@@ -11,6 +11,8 @@ sky and it draws each one over the live camera view.
 - **Sky view (camera):** hold the phone up and the app draws the horizon, compass points, the ISS's
   current position and the path of the current or next pass, with a time tick every minute.
   An arrow at the screen edge points to the ISS (or to where it will appear) when it's out of frame.
+  The top card shows whatever comes next (a rocket launch, the full Moon, meteors or an ISS pass) with a
+  countdown, and lists the rest in order. Every card folds to a line or two when tapped.
 - **Pass list:** every pass over the next 10 days, grouped by day, with the date, time, direction,
   maximum height and duration. By default it shows only the passes you can actually see.
 - **Pass detail:** a sky chart of the path, exact appear/peak/disappear times and directions,
