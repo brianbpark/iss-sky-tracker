@@ -23,7 +23,8 @@ struct SkyView: View {
             if let rotation = motion.rotation {
                 SkyOverlay(rotation: rotation, verticalFOV: camera.verticalFOV,
                            pass: model.skyPass, now: model.now, radiants: model.skyRadiants,
-                           moonEvent: model.skyMoonEvent, moonNow: model.moonNow, launch: model.skyLaunch)
+                           moonEvent: model.skyMoonEvent, moonNow: model.moonNow, launch: model.skyLaunch,
+                           planets: model.skyPlanets, planetTarget: model.skyPlanetTarget)
                     .ignoresSafeArea()
             }
             VStack(spacing: 10) {
@@ -354,7 +355,7 @@ private struct NextUpCard: View {
                     color: next.color, summary: summary(next, now: now, at: date), collapsed: $collapsed) {
                 Button("Details") { model.tab = next.tab }.font(.caption)
             } details: {
-                Text(now ? "Now – look \(next.direction)" : "\(day(next.start, from: date)), \(next.start.clock) · \(countdown(to: next.start, from: date))")
+                Text(now ? "Now – look \(next.direction)" : "\(next.start.nightTitle(from: date)), \(next.start.clock) · \(countdown(to: next.start, from: date))")
                     .font(.title3.bold())
                 Text("\(next.what) · look \(next.direction)")
                     .font(.subheadline)
@@ -366,7 +367,7 @@ private struct NextUpCard: View {
                         ForEach(events.dropFirst()) { e in
                             HStack(spacing: 6) {
                                 Circle().fill(e.color).frame(width: 6, height: 6)
-                                Text("\(day(e.start, from: date)) \(e.start.clock) · \(e.what) · \(e.direction)")
+                                Text("\(e.start.nightTitle(from: date)) \(e.start.clock) · \(e.what) · \(e.direction)")
                                     .lineLimit(1)
                             }
                             .font(.caption)
@@ -386,16 +387,7 @@ private struct NextUpCard: View {
 
     private func summary(_ e: SkyEvent, now: Bool, at date: Date) -> String {
         if now { return "\(e.what) · look \(e.direction)" }
-        return "\(countdown(to: e.start, from: date)) · \(day(e.start, from: date)) \(e.start.clock) · \(e.direction)"
-    }
-
-    /// "Tonight" for the coming night (this evening through early tomorrow morning), otherwise "Tomorrow" or "Sat, Dec 19".
-    private func day(_ target: Date, from date: Date) -> String {
-        let cal = Calendar.current
-        let hour = cal.component(.hour, from: target)
-        if cal.isDate(target, inSameDayAs: date), hour >= 18 { return "Tonight" }
-        if cal.isDateInTomorrow(target), hour < 6, cal.component(.hour, from: date) >= 12 { return "Tonight" }
-        return target.shortDayTitle
+        return "\(countdown(to: e.start, from: date)) · \(e.start.nightTitle(from: date)) \(e.start.clock) · \(e.direction)"
     }
 
     /// "in 45 min", "in 3 hr 10 min", "in 4 days".

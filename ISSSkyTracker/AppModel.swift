@@ -39,6 +39,14 @@ final class AppModel: ObservableObject {
     private var lastMoonUpdate: Date?
     private var lastMoonLocation: CLLocation?
 
+    /// Where each naked-eye planet is right now, updated every second for the camera view.
+    @Published private(set) var planetsNow: [PlanetState] = []
+    /// When each planet can be seen in the next 24 hours, updated every minute.
+    @Published private(set) var planetForecasts: [PlanetForecast] = []
+    /// A planet the user picked in the Moon & Planets tab: the camera view points an arrow to it.
+    @Published var selectedPlanet: Planet?
+    private var lastPlanetForecast: Date?
+
     /// Upcoming East Coast launches and how each would look from the current location.
     @Published private(set) var launchSightings: [LaunchSighting] = []
     /// A launch the user picked to show in the sky view (otherwise the next visible one is shown).
@@ -120,6 +128,31 @@ final class AppModel: ObservableObject {
         selectedMoonEvent ?? MoonForecaster.featured(moonEvents, after: Date())
     }
 
+    /// Planets above the horizon for the camera view, and whether each can be seen right now.
+    var skyPlanets: [PlanetMarker] {
+        guard let loc = location.location, let date = planetsNow.first?.date else { return [] }
+        let observer = Observer(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        let sun = Astro.sunHorizontal(observer: observer, date: date).altitude
+        return planetsNow.filter { $0.position.altitude > -1 }.map { state in
+            let status: PlanetMarker.Status
+            if Planets.isVisible(state, sunAltitude: sun) { status = .visible }
+            else if sun > Planets.sunLimit(magnitude: state.magnitude) { status = .tooBright }
+            else { status = .tooLow }
+            return PlanetMarker(state: state, status: status)
+        }
+    }
+
+    /// Where the arrow for the planet picked in the Moon & Planets tab points: the planet itself
+    /// when it's up, otherwise where it will be at its best tonight.
+    var skyPlanetTarget: PlanetTarget? {
+        guard let planet = selectedPlanet else { return nil }
+        if let now = planetsNow.first(where: { $0.planet == planet }), now.position.altitude > 0 {
+            return PlanetTarget(planet: planet, position: now.position, label: planet.name)
+        }
+        guard let window = planetForecasts.first(where: { $0.planet == planet })?.window else { return nil }
+        return PlanetTarget(planet: planet, position: window.bestPosition, label: "\(planet.name) \(window.best.clock)")
+    }
+
     /// The launch drawn in the camera view.
     var skyLaunch: LaunchSighting? {
         if let id = selectedLaunchID, let chosen = launchSightings.first(where: { $0.id == id }) { return chosen }
@@ -191,6 +224,20 @@ final class AppModel: ObservableObject {
             if let selected = selectedMoonEvent {
                 selectedMoonEvent = events.first { $0.kind == selected.kind && abs($0.date.timeIntervalSince(selected.date)) < 600 }
             }
+        }
+    }
+
+    private func updatePlanets() {
+        guard let loc = location.location else { return }
+        let date = Date()
+        let observer = Observer(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
+        planetsNow = Planet.allCases.map { Planets.state($0, observer: observer, date: date) }
+        if let last = lastPlanetForecast, date.timeIntervalSince(last) < 60 { return }
+        lastPlanetForecast = date
+        Task {
+            planetForecasts = await Task.detached(priority: .utility) {
+                Planets.forecasts(observer: observer, from: date)
+            }.value
         }
     }
 
@@ -282,6 +329,7 @@ final class AppModel: ObservableObject {
     private func tick() {
         updateMeteors()
         updateMoon()
+        updatePlanets()
         updateLaunches()
         if let moon = selectedMoonEvent, moon.bestEnd < Date() { selectedMoonEvent = nil }
         guard let predictor else { return }

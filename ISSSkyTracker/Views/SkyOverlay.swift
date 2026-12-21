@@ -72,6 +72,21 @@ struct RadiantMarker: Identifiable {
     }
 }
 
+/// A planet to circle in the sky view.
+struct PlanetMarker: Identifiable {
+    enum Status { case visible, tooBright, tooLow }
+    var state: PlanetState
+    var status: Status
+    var id: Planet { state.planet }
+}
+
+/// Where the arrow for a planet picked in the Moon & Planets tab points.
+struct PlanetTarget {
+    var planet: Planet
+    var position: Horizontal
+    var label: String
+}
+
 /// Draws the horizon, compass points, meteor radiants, the ISS trajectory and the ISS itself over the camera image.
 struct SkyOverlay: View {
     let rotation: [Double]
@@ -82,6 +97,8 @@ struct SkyOverlay: View {
     var moonEvent: MoonHorizonEvent?
     var moonNow: MoonState?
     var launch: LaunchSighting?
+    var planets: [PlanetMarker] = []
+    var planetTarget: PlanetTarget?
 
     var body: some View {
         GeometryReader { geo in
@@ -91,6 +108,7 @@ struct SkyOverlay: View {
                 if let main = radiants.first(where: \.isPrimary) { drawWatchArea(&ctx, proj, main) }
                 for radiant in radiants { drawRadiant(&ctx, proj, radiant) }
                 if let moonEvent { drawMoonPath(&ctx, proj, moonEvent) }
+                for planet in planets { drawPlanet(&ctx, proj, planet) }
                 drawMoonNow(&ctx, proj)
                 if let launch { drawLaunch(&ctx, proj, launch) }
                 if let pass { drawPass(&ctx, proj, pass) }
@@ -98,6 +116,7 @@ struct SkyOverlay: View {
                 drawGuideArrow(&ctx, proj, size)
                 drawRadiantArrow(&ctx, proj, size)
                 drawMoonArrow(&ctx, proj, size)
+                drawPlanetArrow(&ctx, proj, size)
                 drawLaunchArrow(&ctx, proj, size)
             }
             .overlay(alignment: .center) { crosshair(proj) }
@@ -288,6 +307,50 @@ struct SkyOverlay: View {
         drawArrow(&ctx, proj, size, azimuth: target.azimuth, elevation: target.altitude,
                   label: event.kind == .rise ? "Moonrise" : "Moonset",
                   color: Self.moonColor, margin: CGSize(width: 57, height: 158))
+    }
+
+    // MARK: Planets
+
+    static func planetColor(_ planet: Planet) -> Color {
+        switch planet {
+        case .mercury: return Color(red: 0.8, green: 0.78, blue: 0.75)
+        case .venus: return Color(red: 1, green: 0.95, blue: 0.75)
+        case .mars: return Color(red: 1, green: 0.45, blue: 0.3)
+        case .jupiter: return Color(red: 1, green: 0.82, blue: 0.6)
+        case .saturn: return Color(red: 0.95, green: 0.85, blue: 0.45)
+        }
+    }
+
+    /// A ring around each planet that's above the horizon, like the Moon's. Dashed and dimmer when
+    /// the sky is still too bright or it's too low to pick out.
+    private func drawPlanet(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ marker: PlanetMarker) {
+        let pos = marker.state.position
+        let alt = pos.altitude + Astro.refraction(pos.altitude)
+        guard let p = proj.project(azimuth: pos.azimuth, elevation: alt) else { return }
+        let color = Self.planetColor(marker.state.planet)
+        let visible = marker.status == .visible
+        let r = 12.0
+        let ring = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        ctx.fill(ring, with: .color(color.opacity(visible ? 0.15 : 0.06)))
+        ctx.stroke(ring, with: .color(color.opacity(visible ? 0.95 : 0.55)),
+                   style: StrokeStyle(lineWidth: 2, dash: visible ? [] : [4, 3]))
+        var label = marker.state.planet.name
+        switch marker.status {
+        case .visible: break
+        case .tooBright: label += " · sky too bright"
+        case .tooLow: label += " · too low"
+        }
+        ctx.draw(Text(label).font(.caption.bold()).foregroundColor(visible ? .white : .white.opacity(0.65)),
+                 at: CGPoint(x: p.x, y: p.y - r - 4), anchor: .bottom)
+    }
+
+    /// Arrow toward the planet picked in the Moon & Planets tab when it's out of frame.
+    private func drawPlanetArrow(_ ctx: inout GraphicsContext, _ proj: SkyProjection, _ size: CGSize) {
+        guard let target = planetTarget else { return }
+        let alt = target.position.altitude + Astro.refraction(target.position.altitude)
+        if let p = proj.project(azimuth: target.position.azimuth, elevation: alt), proj.isOnScreen(p, inset: 30) { return }
+        drawArrow(&ctx, proj, size, azimuth: target.position.azimuth, elevation: alt,
+                  label: target.label, color: Self.planetColor(target.planet), margin: CGSize(width: 57, height: 158))
     }
 
     // MARK: Rocket launch

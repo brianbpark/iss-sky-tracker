@@ -1,7 +1,7 @@
 # Moonies
 
 An iPhone app that uses your location to tell you when and where to look up: International Space Station passes,
-meteor showers, the full Moon rising or setting, and night rocket launches from the East Coast. Point the phone at the
+meteor showers, the full Moon rising or setting, the planets, and night rocket launches from the East Coast. Point the phone at the
 sky and it draws each one over the live camera view.
 
 (The Xcode project and bundle ID keep the original name, ISS Sky Tracker.)
@@ -26,6 +26,10 @@ sky and it draws each one over the live camera view.
   two months, rated Excellent / Good / Fair by how full the Moon is and how bright the sky is around it.
   The camera view draws the Moon's path from the horizon up to 15°, highlights the stretch when it looks
   biggest and most orange (1–10° up) and points an arrow to it. Reminders go off 20 minutes ahead.
+- **Planets:** the Moon & Planets tab lists Mercury, Venus, Mars, Jupiter and Saturn with when each can be seen
+  in the next 24 hours, where to look at its best and how bright it is. The camera view circles every planet
+  above the horizon (dashed while the sky is still too bright or it's too low), and "Show in sky" points an
+  arrow to one.
 - **Rocket launches:** upcoming launches from Cape Canaveral, Kennedy Space Center and Wallops Island, with
   whether you can see each one from where you are: when it appears, in which direction, how high it climbs and
   whether its exhaust plume will be lit by the Sun. The camera view draws the estimated climb with a tick every
@@ -47,6 +51,7 @@ horizon) and the ISS is at least 10° above the horizon.
 | Meteor shower catalog (IMO 2026 working list) | `ISSSkyTracker/Resources/meteor_showers.json` |
 | Meteor forecast: radiants, rates, Moon and twilight | `ISSSkyTracker/Orbit/MeteorShowers.swift` |
 | Moonrise/moonset search, full Moon times and ratings | `ISSSkyTracker/Orbit/MoonEvents.swift` |
+| Planet positions, brightness and when each can be seen | `ISSSkyTracker/Orbit/Planets.swift` |
 | Launch schedule from [The Space Devs](https://thespacedevs.com) Launch Library 2, cached (1 h; 10 min near a launch) | `ISSSkyTracker/Services/LaunchService.swift` |
 | Launch heading estimate, ascent model and visibility | `ISSSkyTracker/Orbit/Launches.swift` |
 
@@ -96,6 +101,20 @@ or one happening right now.
 before sunset, rated Excellent (a supermoon, about 357,700 km away).
 
 **Limits:** hills, trees and buildings delay the rise and hide the first minutes. The app assumes a flat horizon.
+
+## Planets
+
+**Where:** positions come from JPL's Keplerian elements for 1800–2050 (Standish), with light-travel time,
+converted to your sky. Against JPL Horizons on Dec 20, 2026, every planet is within 0.1° and its brightness
+within 0.25 magnitude.
+
+**When you can see it:** at least 5° up, with the Sun far enough below the horizon for how bright the planet
+is: 3° down for Venus, about 6° for Jupiter, 10° for Saturn, down to 12° for faint ones. A planet within 15°
+of the Sun is listed as too close to the Sun to see.
+
+**Example:** from Centreville, VA on the evening of Dec 20, 2026, Saturn is in the southwest until about
+12:20 AM, Jupiter rises around 9:50 PM, Mars around 10:45 PM, Venus shows before dawn in the southeast, and
+Mercury is lost in the Sun's glare.
 
 ## Rocket launches
 

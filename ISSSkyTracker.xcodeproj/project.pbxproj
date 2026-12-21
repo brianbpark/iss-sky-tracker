@@ -25,6 +25,7 @@
 		6BA3997A76DBAAA72B0B790A /* MoonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28DDBCD6D9531B520DBC0D58 /* MoonView.swift */; };
 		77EFB92AF38B3FAF9F343D49 /* Astro.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6855DCBCD8F88B95E39723FB /* Astro.swift */; };
 		798E421879F1448861F9E3A4 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDBC9F92FF563E1DDEB73386 /* NotificationService.swift */; };
+		866C92F425D6F7FF22C1EA86 /* Planets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4872324E435660FBA0CCE658 /* Planets.swift */; };
 		92D3460AE8D1D59BBE521B5D /* Launches.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1917B0B8A9079ABAC8BA3682 /* Launches.swift */; };
 		99FDE6866B471871B10608B2 /* meteor_showers.json in Resources */ = {isa = PBXBuildFile; fileRef = B9D9FC9E073C32E3D45B1AD4 /* meteor_showers.json */; };
 		A1717D3991B88D4FE59BDF0D /* CameraService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7199105563F477334CCD8C5A /* CameraService.swift */; };
@@ -36,6 +37,7 @@
 		E466D19022AFFB7B09C8FA7C /* PassListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D434F9A62B5E5B1BAFE4915E /* PassListView.swift */; };
 		E5DDB6EC1461E2D33BCB7742 /* MotionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81803F527BC15B7BC594181 /* MotionService.swift */; };
 		F7E462F178110B0C1AE00872 /* TLEService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A18F1D4CD17443C3D87A34 /* TLEService.swift */; };
+		FDE65B05E3FE1F351DC811B7 /* PlanetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E3F8A05646883D4F3161253 /* PlanetTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,6 +60,7 @@
 		28460C4135A75EEA0D941D55 /* ISSSkyTracker.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ISSSkyTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		28DDBCD6D9531B520DBC0D58 /* MoonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonView.swift; sourceTree = "<group>"; };
 		36BC966C3D7CFFBA6ADAB6DB /* MeteorsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeteorsView.swift; sourceTree = "<group>"; };
+		4872324E435660FBA0CCE658 /* Planets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planets.swift; sourceTree = "<group>"; };
 		497DEE0F19FA4DCEC95F5348 /* MeteorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeteorTests.swift; sourceTree = "<group>"; };
 		4F274A0912D24A003567581D /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
 		5DAF54F4F6CAD86FA0AD54BF /* MoonEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonEvents.swift; sourceTree = "<group>"; };
@@ -68,6 +71,7 @@
 		7199105563F477334CCD8C5A /* CameraService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraService.swift; sourceTree = "<group>"; };
 		738343D48FB21D19CCBD0202 /* LaunchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchService.swift; sourceTree = "<group>"; };
 		8C49F1DAFED8FA1B42A2FDE2 /* OrbitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitTests.swift; sourceTree = "<group>"; };
+		8E3F8A05646883D4F3161253 /* PlanetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanetTests.swift; sourceTree = "<group>"; };
 		A0A18F1D4CD17443C3D87A34 /* TLEService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TLEService.swift; sourceTree = "<group>"; };
 		AA072015B07CD607052C88EF /* TLE.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TLE.swift; sourceTree = "<group>"; };
 		B9D9FC9E073C32E3D45B1AD4 /* meteor_showers.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = meteor_showers.json; sourceTree = "<group>"; };
@@ -90,6 +94,7 @@
 				D7DCAD45B0AFECDED51C5503 /* LaunchTests.swift */,
 				497DEE0F19FA4DCEC95F5348 /* MeteorTests.swift */,
 				8C49F1DAFED8FA1B42A2FDE2 /* OrbitTests.swift */,
+				8E3F8A05646883D4F3161253 /* PlanetTests.swift */,
 			);
 			path = ISSSkyTrackerTests;
 			sourceTree = "<group>";
@@ -118,6 +123,7 @@
 				6E3A4FCB4A8171D211C64AB4 /* MeteorShowers.swift */,
 				5DAF54F4F6CAD86FA0AD54BF /* MoonEvents.swift */,
 				D07B861F3CA7E68725D5F3C4 /* PassPredictor.swift */,
+				4872324E435660FBA0CCE658 /* Planets.swift */,
 				1684B085ACD9D76493F5868B /* SGP4.swift */,
 				AA072015B07CD607052C88EF /* TLE.swift */,
 			);
@@ -291,6 +297,7 @@
 				10115E8C4E12725D45A39DD2 /* PassDetailView.swift in Sources */,
 				E466D19022AFFB7B09C8FA7C /* PassListView.swift in Sources */,
 				57F181F2D92DBE140CBA14C1 /* PassPredictor.swift in Sources */,
+				866C92F425D6F7FF22C1EA86 /* Planets.swift in Sources */,
 				CCBE9637E72541F7484F38C4 /* SGP4.swift in Sources */,
 				10FD817D63E220D18542ED00 /* SkyOverlay.swift in Sources */,
 				DCE3723C81504B9EE540E068 /* SkyView.swift in Sources */,
@@ -306,6 +313,7 @@
 				3AE18DF3E8196B7B95153EB2 /* LaunchTests.swift in Sources */,
 				15737F818CD4A1F58A1153A3 /* MeteorTests.swift in Sources */,
 				C8DED5C779FCC1DD1677A4E2 /* OrbitTests.swift in Sources */,
+				FDE65B05E3FE1F351DC811B7 /* PlanetTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

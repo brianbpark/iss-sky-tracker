@@ -34,6 +34,18 @@ extension Date {
     }
 }
 
+extension Date {
+    /// "Tonight" for the coming night (this evening through early tomorrow morning), otherwise "Tomorrow" or "Sat, Dec 19".
+    func nightTitle(from date: Date = Date()) -> String {
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: self)
+        if cal.isDate(self, inSameDayAs: date), hour >= 18 { return "Tonight" }
+        if let next = cal.date(byAdding: .day, value: 1, to: date), cal.isDate(self, inSameDayAs: next),
+           hour < 6, cal.component(.hour, from: date) >= 12 { return "Tonight" }
+        return shortDayTitle
+    }
+}
+
 extension TimeInterval {
     var minutesText: String {
         let m = Int((self / 60).rounded())

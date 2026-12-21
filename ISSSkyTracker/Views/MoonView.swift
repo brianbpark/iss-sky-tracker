@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Upcoming moonrises and moonsets around full Moon, rated by how good they should look.
+/// The Moon & Planets tab: the Moon now, which planets you can see tonight, and upcoming moonrises
+/// and moonsets around full Moon, rated by how good they should look.
 struct MoonView: View {
     @EnvironmentObject private var model: AppModel
     @State private var reminders: Set<String> = []
@@ -15,6 +16,7 @@ struct MoonView: View {
         NavigationStack {
             List {
                 nowSection
+                planetsSection
                 if let message {
                     Section { Label(message, systemImage: "bell.slash").foregroundStyle(.orange) }
                 }
@@ -43,7 +45,7 @@ struct MoonView: View {
                 }
                 tips
             }
-            .navigationTitle("Full Moon")
+            .navigationTitle("Moon & Planets")
             .task(id: model.moonEvents.map(\.id)) { await loadReminders() }
         }
     }
@@ -62,8 +64,45 @@ struct MoonView: View {
         }
     }
 
+    /// Planets you can see now first, then in the order they show up, then the ones you can't see.
+    private var sortedPlanets: [PlanetForecast] {
+        model.planetForecasts.sorted { a, b in
+            if a.isVisibleNow != b.isVisibleNow { return a.isVisibleNow }
+            switch (a.window, b.window) {
+            case let (x?, y?): return x.start < y.start
+            case (.some, nil): return true
+            case (nil, .some): return false
+            case (nil, nil): return a.planet.rawValue < b.planet.rawValue
+            }
+        }
+    }
+
+    private var planetsSection: some View {
+        Section {
+            if model.planetForecasts.isEmpty {
+                if model.location.location == nil {
+                    Label("Finding your location…", systemImage: "location").foregroundStyle(.secondary)
+                } else {
+                    HStack { ProgressView(); Text("Finding the planets…").padding(.leading, 8) }
+                }
+            }
+            ForEach(sortedPlanets) { forecast in
+                PlanetRow(forecast: forecast, isShown: model.selectedPlanet == forecast.planet) {
+                    model.selectedPlanet = forecast.planet
+                    model.tab = .sky
+                }
+            }
+        } header: {
+            Text("Planets · next 24 hours")
+        } footer: {
+            Text("Every planet above the horizon is circled in the camera view. Uranus and Neptune are too faint to see without a telescope.")
+        }
+    }
+
     private var tips: some View {
         Section("Tips") {
+            Label("Planets look like bright stars that don't twinkle much. Venus and Jupiter are brighter than any star; Mars has a clear orange tint.",
+                  systemImage: "sparkle")
             Label("A full Moon looks biggest and most orange while it's low, within about 10° of the horizon. The highlighted stretch in the camera view shows when.",
                   systemImage: "moon.haze")
             Label("Find a clear, low view in that direction – a field, hilltop, waterfront or parking-garage roof. Trees and buildings can hide the first 10–20 minutes.",
@@ -161,5 +200,86 @@ private struct MoonEventRow: View {
         case .good: return .yellow
         case .fair: return .secondary
         }
+    }
+}
+
+private struct PlanetRow: View {
+    let forecast: PlanetForecast
+    let isShown: Bool
+    let show: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle()
+                .strokeBorder(color, lineWidth: 2)
+                .background(Circle().fill(color.opacity(0.25)))
+                .frame(width: 22, height: 22)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(forecast.planet.name).font(.headline)
+                Text(whenText)
+                    .font(.subheadline)
+                    .foregroundStyle(forecast.window == nil ? .secondary : .primary)
+                Text(brightnessText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if forecast.window != nil {
+                    Button(action: show) {
+                        Label(isShown ? "In sky view" : "Show in sky", systemImage: "camera.viewfinder")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+            Text(badge)
+                .font(.caption.bold())
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(badgeColor.opacity(0.2), in: Capsule())
+                .foregroundStyle(badgeColor)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var color: Color { SkyOverlay.planetColor(forecast.planet) }
+
+    private var badge: String {
+        if forecast.isVisibleNow { return "Up now" }
+        guard let w = forecast.window else { return "Not visible" }
+        return w.start.nightTitle() == "Tonight" ? "Tonight" : "Later"
+    }
+
+    private var badgeColor: Color {
+        if forecast.isVisibleNow { return .green }
+        return forecast.window == nil ? .secondary : .yellow
+    }
+
+    private var whenText: String {
+        guard let w = forecast.window else {
+            switch forecast.reason {
+            case .nearSun: return "Too close to the Sun to see right now"
+            default: return "Too low in the twilight to see tonight"
+            }
+        }
+        let best = "\(w.bestPosition.compass), \(Int(w.bestPosition.altitude.rounded()))° up"
+        if forecast.isVisibleNow {
+            let now = forecast.now.position
+            return "Look \(now.compass), \(Int(now.altitude.rounded()))° up · until \(w.end.clock)"
+        }
+        return "\(w.start.nightTitle()) \(w.start.clock)–\(w.end.clock) · best \(w.best.clock), \(best)"
+    }
+
+    private var brightnessText: String {
+        let m = forecast.now.magnitude
+        let mag = String(format: "%.1f", m).replacingOccurrences(of: "-", with: "−")
+        let words: String
+        switch m {
+        case ..<(-3): words = "Brighter than anything but the Moon"
+        case ..<(-1): words = "Very bright"
+        case ..<0.5: words = "Bright"
+        default: words = "Easy to see once it's dark"
+        }
+        return "\(words) · magnitude \(mag)"
     }
 }
