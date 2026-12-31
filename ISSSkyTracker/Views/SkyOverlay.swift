@@ -365,15 +365,26 @@ struct SkyOverlay: View {
             let t = text.measure(in: size)
             let chip = CGSize(width: t.width + 32, height: 24)
             let angle = proj.screenDirection(azimuth: azimuth, elevation: alt)
-            let rx = size.width / 2 - chip.width / 2 - 8, ry = size.height * 0.2
+            let rx: Double = size.width / 2 - chip.width / 2 - 8
+            let ry: Double = size.height * 0.2
             func frame(_ a: Double) -> CGRect {
-                CGRect(x: size.width / 2 + rx * cos(a) - chip.width / 2, y: size.height / 2 + ry * sin(a) - chip.height / 2,
-                       width: chip.width, height: chip.height)
+                let midX: Double = size.width / 2 + rx * cos(a)
+                let midY: Double = size.height / 2 + ry * sin(a)
+                return CGRect(x: midX - chip.width / 2, y: midY - chip.height / 2, width: chip.width, height: chip.height)
             }
-            // Nearest free spot to the true direction.
-            let offsets = (0...45).flatMap { [Double($0) * 4 * Astro.deg, Double(-$0) * 4 * Astro.deg] }
-            let rect = offsets.lazy.map { frame(angle + $0) }
-                .first { r in !taken.contains { $0.intersects(r.insetBy(dx: -2, dy: -2)) } } ?? frame(angle)
+            func isFree(_ r: CGRect) -> Bool {
+                let padded = r.insetBy(dx: -2, dy: -2)
+                return !taken.contains { $0.intersects(padded) }
+            }
+            // Nearest free spot to the true direction, trying 4° further to either side each time.
+            var rect = frame(angle)
+            for i in 0...45 {
+                let step: Double = Double(i) * 4 * Astro.deg
+                if let free = [frame(angle + step), frame(angle - step)].first(where: isFree) {
+                    rect = free
+                    break
+                }
+            }
             taken.append(rect)
 
             ctx.fill(Path(roundedRect: rect, cornerRadius: rect.height / 2), with: .color(.black.opacity(0.4)))
