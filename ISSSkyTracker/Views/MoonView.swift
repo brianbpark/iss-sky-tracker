@@ -86,16 +86,16 @@ struct MoonView: View {
                     HStack { ProgressView(); Text("Finding the planets…").padding(.leading, 8) }
                 }
             }
-            ForEach(sortedPlanets) { forecast in
-                PlanetRow(forecast: forecast, isShown: model.selectedPlanet == forecast.planet) {
-                    model.selectedPlanet = forecast.planet
-                    model.tab = .sky
+            ForEach(sortedPlanets) { PlanetRow(forecast: $0) }
+            if !model.planetForecasts.isEmpty {
+                Button { model.tab = .sky } label: {
+                    Label("Show all planets in the sky", systemImage: "camera.viewfinder")
                 }
             }
         } header: {
             Text("Planets · next 24 hours")
         } footer: {
-            Text("Every planet above the horizon is circled in the camera view. Uranus and Neptune are too faint to see without a telescope.")
+            Text("The camera view circles all five at once, with an arrow to each one outside the picture. Planets that haven't risen are drawn below the horizon line. Uranus and Neptune are too faint to see without a telescope.")
         }
     }
 
@@ -205,8 +205,6 @@ private struct MoonEventRow: View {
 
 private struct PlanetRow: View {
     let forecast: PlanetForecast
-    let isShown: Bool
-    let show: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -223,14 +221,6 @@ private struct PlanetRow: View {
                 Text(brightnessText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if forecast.window != nil {
-                    Button(action: show) {
-                        Label(isShown ? "In sky view" : "Show in sky", systemImage: "camera.viewfinder")
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .padding(.top, 2)
-                }
             }
             Spacer(minLength: 0)
             Text(badge)

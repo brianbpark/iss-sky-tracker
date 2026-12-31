@@ -92,6 +92,8 @@ struct PlanetForecast: Identifiable, Hashable {
     let window: PlanetWindow?
     /// Why it can't be seen in the next 24 hours (nil when it can).
     let reason: Reason?
+    /// Next time it comes over a flat horizon.
+    let nextRise: Date?
 
     var id: Planet { now.planet }
     var planet: Planet { now.planet }
@@ -104,6 +106,8 @@ enum Planets {
     private static let lightDaysPerAU = 0.0057755183
     /// Lower than this and it's lost in the haze near the horizon (geometric altitude, degrees).
     static let minAltitude = 5.0
+    /// Closer to the Sun than this (degrees) and it's lost in the glare.
+    static let nearSunLimit = 15.0
 
     /// J2000 equatorial vector from Earth to the planet (AU), corrected for light travel time.
     private static func geocentric(_ planet: Planet, _ date: Date) -> (vector: Vec3, sunDistance: Double, earth: Vec3) {
@@ -181,6 +185,10 @@ enum Planets {
         }
 
         let (nowVisible, nowState) = visible(date)
+        // −0.57°: refraction lifts it onto the horizon.
+        let nextRise = Astro.nextCrossing(from: date, within: 90_000, threshold: -0.57, rising: true) {
+            state(planet, observer: observer, date: $0).position.altitude
+        }
         let step: TimeInterval = 300
         var start: Date? = nowVisible ? date : nil
         var end: Date?
@@ -203,10 +211,10 @@ enum Planets {
         if let start, let best {
             let window = PlanetWindow(start: start, end: end ?? (prevVisible ? limit : prev),
                                       best: best.date, bestPosition: best.position)
-            return PlanetForecast(now: nowState, isVisibleNow: nowVisible, window: window, reason: nil)
+            return PlanetForecast(now: nowState, isVisibleNow: nowVisible, window: window, reason: nil, nextRise: nextRise)
         }
         return PlanetForecast(now: nowState, isVisibleNow: false, window: nil,
-                              reason: nowState.elongation < 15 ? .nearSun : .lowInTwilight)
+                              reason: nowState.elongation < nearSunLimit ? .nearSun : .lowInTwilight, nextRise: nextRise)
     }
 
     static func forecasts(observer: Observer, from date: Date) -> [PlanetForecast] {

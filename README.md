@@ -27,9 +27,9 @@ sky and it draws each one over the live camera view.
   The camera view draws the Moon's path from the horizon up to 15°, highlights the stretch when it looks
   biggest and most orange (1–10° up) and points an arrow to it. Reminders go off 20 minutes ahead.
 - **Planets:** the Moon & Planets tab lists Mercury, Venus, Mars, Jupiter and Saturn with when each can be seen
-  in the next 24 hours, where to look at its best and how bright it is. The camera view circles every planet
-  above the horizon (dashed while the sky is still too bright or it's too low), and "Show in sky" points an
-  arrow to one.
+  in the next 24 hours, where to look at its best and how bright it is. The camera view circles all five at
+  once, like the Moon, with a small arrow to each one outside the picture. Planets that can't be seen yet are
+  dimmer and say why; ones that haven't risen are drawn below the horizon line with their rise time.
 - **Rocket launches:** upcoming launches from Cape Canaveral, Kennedy Space Center and Wallops Island, with
   whether you can see each one from where you are: when it appears, in which direction, how high it climbs and
   whether its exhaust plume will be lit by the Sun. The camera view draws the estimated climb with a tick every

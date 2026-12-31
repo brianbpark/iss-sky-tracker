@@ -24,7 +24,7 @@ struct SkyView: View {
                 SkyOverlay(rotation: rotation, verticalFOV: camera.verticalFOV,
                            pass: model.skyPass, now: model.now, radiants: model.skyRadiants,
                            moonEvent: model.skyMoonEvent, moonNow: model.moonNow, launch: model.skyLaunch,
-                           planets: model.skyPlanets, planetTarget: model.skyPlanetTarget)
+                           planets: model.skyPlanets)
                     .ignoresSafeArea()
             }
             VStack(spacing: 10) {

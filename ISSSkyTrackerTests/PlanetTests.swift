@@ -62,4 +62,23 @@ final class PlanetTests: XCTestCase {
         XCTAssertNotNil(forecasts[.mars]!.window)
         XCTAssertFalse(forecasts.values.contains { $0.isVisibleNow }, "Nothing shows at 5 PM")
     }
+
+    /// The camera view always gets all five planets, each saying why it can't be seen (if it can't).
+    func testCameraViewShowsEveryPlanet() {
+        let t = date("2026-12-31T00:00:00Z")      // 7 PM EST on Dec 30
+        let sun = Astro.sunHorizontal(observer: centreville, date: t).altitude
+        let forecasts = Planets.forecasts(observer: centreville, from: t)
+        XCTAssertEqual(forecasts.map(\.planet), Planet.allCases)
+        for f in forecasts {
+            let marker = PlanetMarker(state: f.now, sunAltitude: sun, nextRise: f.nextRise)
+            if f.planet == .saturn {
+                XCTAssertNil(marker.note)
+            } else {
+                XCTAssertFalse(marker.isUp)
+                XCTAssertTrue(marker.note!.hasPrefix("rises "), marker.note!)
+            }
+        }
+        let jupiterRise = forecasts.first { $0.planet == .jupiter }!.nextRise!
+        XCTAssertEqual(jupiterRise.timeIntervalSince(date("2026-12-31T01:40:00Z")), 0, accuracy: 180)
+    }
 }
